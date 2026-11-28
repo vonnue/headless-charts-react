@@ -56,7 +56,19 @@ describe('zeroSpread', () => {
   it('pads a single value: linear v ± 1, log v / 10 .. v * 10', () => {
     expect(zeroSpread(5)).toEqual([4, 6]);
     expect(zeroSpread(0)).toEqual([-1, 1]);
+    expect(zeroSpread(-5)).toEqual([-6, -4]);
     expect(zeroSpread(100, 'log')).toEqual([10, 1000]);
+  });
+
+  it('uses magnitude-aware linear padding when v ± 1 rounds back to v', () => {
+    const [lo, hi] = zeroSpread(1e16);
+    expect(lo).toBeLessThan(hi);
+    expect(lo).toBe(1e16 - Math.abs(1e16) * 0.1);
+    expect(hi).toBe(1e16 + Math.abs(1e16) * 0.1);
+    const [nLo, nHi] = zeroSpread(-1e16);
+    expect(nLo).toBeLessThan(nHi);
+    expect(nLo).toBe(-1e16 - Math.abs(-1e16) * 0.1);
+    expect(nHi).toBe(-1e16 + Math.abs(-1e16) * 0.1);
   });
 });
 
@@ -103,5 +115,17 @@ describe('niceDomain', () => {
 
   it('returns an inverted domain unchanged (callers decide what to do)', () => {
     expect(niceDomain(0.3, 9.4, { start: 20 })).toEqual([20, 10]);
+  });
+
+  it('pads a large equal pin so the linear domain is not zero-width', () => {
+    const [lo, hi] = niceDomain(1, 2, { start: 1e16, end: 1e16 });
+    expect(lo).toBeLessThan(hi);
+    expect([lo, hi]).toEqual(zeroSpread(1e16));
+  });
+
+  it('pads a flat data extent at a large finite value the same way', () => {
+    const [lo, hi] = niceDomain(1e16, 1e16);
+    expect(lo).toBeLessThan(hi);
+    expect([lo, hi]).toEqual(zeroSpread(1e16));
   });
 });

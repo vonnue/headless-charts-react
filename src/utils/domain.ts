@@ -54,9 +54,19 @@ export type NiceScale = 'linear' | 'log';
 /**
  * Domain around a single value `v`, so an axis is never zero-width:
  * linear `[v - 1, v + 1]`, log `[v / 10, v * 10]`.
+ *
+ * When `v ± 1` rounds back to `v` (large finite values such as `1e16`),
+ * linear padding uses `0.1 * |v|` so both ends stay distinct. Normal
+ * values, `0`, and typical negatives still get `[v - 1, v + 1]`.
  */
-export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, number] =>
-  scale === 'log' ? [v / 10, v * 10] : [v - 1, v + 1];
+export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, number] => {
+  if (scale === 'log') return [v / 10, v * 10];
+  const lo = v - 1;
+  const hi = v + 1;
+  if (lo !== hi) return [lo, hi];
+  const pad = Math.abs(v) * 0.1;
+  return [v - pad, v + pad];
+};
 
 /**
  * The "nice the data extent, then pin" domain.

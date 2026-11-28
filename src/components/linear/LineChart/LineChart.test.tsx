@@ -188,6 +188,24 @@ describe('LineChart', () => {
       expect(xs[0]).toBeCloseTo(175, 6);
       expect(xs[3]).toBeCloseTo(580, 6);
     });
+
+    it('does not call x.convert when both x.start and x.end are finite', () => {
+      const convert = () => {
+        throw new Error('x.convert should not run when both x bounds are pinned');
+      };
+      expect(() =>
+        render(
+          <LineChart
+            {...defaultArgs}
+            {...layout}
+            id='line-chart-x-pinned-convert'
+            x={{ key: 'year', start: 2019, end: 2025, convert }}
+            y={[{ key: 'revenue', symbol: 'none' }]}
+          />
+        )
+      ).not.toThrow();
+      expect(document.getElementById('line-chart-x-pinned-convert')).toBeTruthy();
+    });
   });
 
   it('handles empty data', () => {

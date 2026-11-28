@@ -262,16 +262,23 @@ const LineChart = <TData = any,>({
      * @param {scaleLinear} xFunction
      */
     const setDefaultXDomain = (xFunction: any) => {
-      const [dataStart, dataEnd] =
-        x.scalingFunction === 'time'
-          ? d3Extent(data, (d) => toDateTime(d))
-          : d3Extent(data, (d: any) =>
-              // @ts-ignore
-              x.convert ? x.convert(d) : d[x.key]
-            );
+      const startPinned = isFiniteNumber(x.start);
+      const endPinned = isFiniteNumber(x.end);
+      // When both ends are pinned, skip the data walk so x.convert is not called.
+      let dataStart;
+      let dataEnd;
+      if (!startPinned || !endPinned) {
+        [dataStart, dataEnd] =
+          x.scalingFunction === 'time'
+            ? d3Extent(data, (d) => toDateTime(d))
+            : d3Extent(data, (d: any) =>
+                // @ts-ignore
+                x.convert ? x.convert(d) : d[x.key]
+              );
+      }
       xFunction.domain([
-        isFiniteNumber(x.start) ? x.start : dataStart,
-        isFiniteNumber(x.end) ? x.end : dataEnd,
+        startPinned ? x.start : dataStart,
+        endPinned ? x.end : dataEnd,
       ]);
     };
 

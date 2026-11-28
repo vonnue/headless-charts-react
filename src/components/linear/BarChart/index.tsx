@@ -651,11 +651,17 @@ export const BarRenderer = <TData,>(
     let dataMin: number | undefined;
     let dataMax: number | undefined;
     if (!stacked) {
-      [dataMin, dataMax] = extent(
-        effectiveSeries.flatMap((column) =>
-          effectiveData.map((d) => valueOf(d, column.key)),
-        ).filter((v): v is number => v !== undefined),
-      );
+      // One lazy pass: no rows×series temporary array. extent skips nothing
+      // we wouldn't already drop — valueOf returns undefined for non-finite.
+      function* finiteValues(): Generator<number> {
+        for (const column of effectiveSeries) {
+          for (const d of effectiveData) {
+            const v = valueOf(d, column.key);
+            if (v !== undefined) yield v;
+          }
+        }
+      }
+      [dataMin, dataMax] = extent(finiteValues());
     } else if (anyFinite) {
       if (layout === '100%') {
         dataMin = 0;

@@ -307,9 +307,15 @@ const LineChart = <TData = any,>({
 
     const { duration } = resolveDrawing(drawing);
 
-    const [leftDataMin, leftDataMax] = d3Extent(
-        allLeftY.flatMap((column) => data.map((d: any) => d[column.key]))
-      );
+    // Lazy: one pass per axis, no rows×series temporary array.
+    const yValuesOf = function* (series: typeof allLeftY) {
+      for (const column of series) {
+        for (const d of data) {
+          yield (d as any)[column.key];
+        }
+      }
+    };
+    const [leftDataMin, leftDataMax] = d3Extent(yValuesOf(allLeftY));
     const minLeftYs = resolveBound(
         pinnedStart(allLeftY.map((column) => column.start)),
         leftDataMin
@@ -341,9 +347,7 @@ const LineChart = <TData = any,>({
 
     // Same rule as the left axis: a finite start/end on any right-axis series
     // pins that end of the right axis (narrowing or widening it).
-    const [rightDataMin, rightDataMax] = d3Extent(
-        allRightY.flatMap((column) => data.map((d: any) => d[column.key]))
-      );
+    const [rightDataMin, rightDataMax] = d3Extent(yValuesOf(allRightY));
     const minRightYs = resolveBound(
         pinnedStart(allRightY.map((column) => column.start)),
         rightDataMin

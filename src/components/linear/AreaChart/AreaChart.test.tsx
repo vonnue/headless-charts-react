@@ -202,6 +202,22 @@ describe('AreaChart', () => {
     const svg = screen.getByTestId('area-chart-empty');
     expect(svg).toBeTruthy();
   });
+
+  it('does not call x.convert when both x.start and x.end are finite', () => {
+    const convert = () => {
+      throw new Error('x.convert should not run when both x bounds are pinned');
+    };
+    expect(() =>
+      render(
+        <AreaChart
+          {...defaultArgs}
+          id='area-chart-x-pinned-convert'
+          x={{ key: 'year', start: 2010, end: 2030, convert }}
+        />
+      )
+    ).not.toThrow();
+    expect(screen.getByTestId('area-chart-x-pinned-convert')).toBeTruthy();
+  });
 });
 
 // #16: the time scale must use the raw data extent, not a niced one.

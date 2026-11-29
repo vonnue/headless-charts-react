@@ -13,7 +13,7 @@ import {
   symbolTriangle,
   symbolWye,
 } from 'd3-shape';
-import { max, min, minIndex } from 'd3-array';
+import { extent as d3Extent, max, min, minIndex } from 'd3-array';
 import { pointer, select, selectAll } from 'd3-selection';
 import { scaleLinear } from 'd3';
 import { useCallback, useEffect, useRef, useMemo } from 'react';
@@ -257,34 +257,38 @@ const LineChart = <TData = any,>({
 
     const toDateTime = (d: any): Date => parseDate(d[x.key]) as Date;
 
+    // Present slots only, matching Array#map: sparse holes are skipped.
+    const mapPresent = function* <T>(fn: (d: TData, i: number) => T): Generator<T> {
+      for (let i = 0; i < data.length; i++) {
+        if (i in data) yield fn(data[i], i);
+      }
+    };
+
     /**
      *
      * @param {scaleLinear} xFunction
      */
     const setDefaultXDomain = (xFunction: any) => {
-      x.scalingFunction === 'time'
-        ? xFunction.domain([
-            isFiniteNumber(x.start)
-              ? x.start
-              : min(data.map((d) => toDateTime(d))),
-            isFiniteNumber(x.end)
-              ? x.end
-              : max(data.map((d) => toDateTime(d))),
-          ])
-        : xFunction.domain([
-            isFiniteNumber(x.start)
-              ? x.start
-              : !x.convert
-              ? min(data.map((d: any) => d[x.key]))
-              : // @ts-ignore
-                min(data.map((d: any) => x.convert(d))),
-            isFiniteNumber(x.end)
-              ? x.end
-              : x.convert
-              ? // @ts-ignore
-                max(data.map((d) => x.convert(d)))
-              : max(data.map((d: any) => d[x.key])),
-          ]);
+      const startPinned = isFiniteNumber(x.start);
+      const endPinned = isFiniteNumber(x.end);
+      // When both ends are pinned, skip the data walk so x.convert is not called.
+      let dataStart;
+      let dataEnd;
+      if (!startPinned || !endPinned) {
+        [dataStart, dataEnd] =
+          x.scalingFunction === 'time'
+            ? d3Extent(mapPresent((d) => toDateTime(d)))
+            : d3Extent(
+                mapPresent((d) =>
+                  // @ts-ignore
+                  x.convert ? x.convert(d) : d[x.key]
+                )
+              );
+      }
+      xFunction.domain([
+        startPinned ? x.start : dataStart,
+        endPinned ? x.end : dataEnd,
+      ]);
     };
 
     const allLeftY = y.filter((column) => column.axis?.location !== 'right'),
@@ -312,13 +316,32 @@ const LineChart = <TData = any,>({
 
     const { duration } = resolveDrawing(drawing);
 
+    // One extent per series, then min-of-mins / max-of-maxes. A single
+    // flattened extent compares mixed types differently (numeric [5, 6]
+    // plus string ['10', '2'] must stay [5, 6], not [2, 2]). Holes are
+    // skipped, as with Array#map. No rows×series temporary array.
+    const combinedYExtent = (
+      series: typeof allLeftY,
+    ): [number | undefined, number | undefined] => {
+      const mins: Array<number | undefined> = [];
+      const maxes: Array<number | undefined> = [];
+      for (const column of series) {
+        const [lo, hi] = d3Extent(
+          mapPresent((d) => (d as Record<string, number | string>)[column.key]) as Iterable<number>,
+        );
+        mins.push(lo);
+        maxes.push(hi);
+      }
+      return [min(mins as number[]), max(maxes as number[])];
+    };
+    const [leftDataMin, leftDataMax] = combinedYExtent(allLeftY);
     const minLeftYs = resolveBound(
         pinnedStart(allLeftY.map((column) => column.start)),
-        min(allLeftY.map((column) => min(data.map((d: any) => d[column.key]))))
+        leftDataMin
       ),
       maxLeftYs = resolveBound(
         pinnedEnd(allLeftY.map((column) => column.end)),
-        max(allLeftY.map((column) => max(data.map((d: any) => d[column.key]))))
+        leftDataMax
       ),
       minTicksLeft =
         allLeftY.length > 0 &&
@@ -338,23 +361,29 @@ const LineChart = <TData = any,>({
     const yLeftFn =
       allLeftY.length > 0 &&
       scaleLinear()
-        .domain(reverse ? [maxLeftYs, minLeftYs] : [minLeftYs, maxLeftYs])
+        .domain(
+          (reverse ? [maxLeftYs, minLeftYs] : [minLeftYs, maxLeftYs]) as [
+            number,
+            number,
+          ],
+        )
         .range(yRange);
 
     // Same rule as the left axis: a finite start/end on any right-axis series
     // pins that end of the right axis (narrowing or widening it).
+    const [rightDataMin, rightDataMax] = combinedYExtent(allRightY);
     const minRightYs = resolveBound(
         pinnedStart(allRightY.map((column) => column.start)),
-        min(allRightY.map((column) => min(data.map((d: any) => d[column.key]))))
+        rightDataMin
       ),
       maxRightYs = resolveBound(
         pinnedEnd(allRightY.map((column) => column.end)),
-        max(allRightY.map((column) => max(data.map((d: any) => d[column.key]))))
+        rightDataMax
       );
 
     const yRightFn =
         allRightY.length > 0 &&
-        scaleLinear().domain([minRightYs, maxRightYs]).range(yRange),
+        scaleLinear().domain([minRightYs, maxRightYs] as [number, number]).range(yRange),
       minTicksRight =
         allRightY.length > 0 &&
         min(allRightY.map((column: any) => column.axis?.ticks));

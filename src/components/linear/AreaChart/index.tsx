@@ -1,4 +1,4 @@
-import { max, min } from 'd3-array';
+import { extent as d3Extent, max, min } from 'd3-array';
 import { scaleLinear } from 'd3';
 import { select } from 'd3-selection';
 import {
@@ -286,30 +286,34 @@ const AreaChart = <TData = any,>({
     const xFn =
       x.scalingFunction === 'time' ? createTimeScale(x) : scaleLinear();
 
+    // Present slots only, matching Array#map: sparse holes are skipped.
+    const mapPresent = function* <T>(fn: (d: TData, i: number) => T): Generator<T> {
+      for (let i = 0; i < data.length; i++) {
+        if (i in data) yield fn(data[i], i);
+      }
+    };
+
     const setDefaultXDomain = (xFunction: any) => {
-      x.scalingFunction === 'time'
-        ? xFunction.domain([
-            isFiniteNumber(x.start)
-              ? x.start
-              : min(data.map((d) => toDateTime(d))),
-            isFiniteNumber(x.end)
-              ? x.end
-              : max(data.map((d) => toDateTime(d))),
-          ])
-        : xFunction.domain([
-            isFiniteNumber(x.start)
-              ? x.start
-              : !x.convert
-              ? min(data.map((d: any) => d[x.key]))
-              : // @ts-ignore
-                min(data.map((d: any) => x.convert(d))),
-            isFiniteNumber(x.end)
-              ? x.end
-              : x.convert
-              ? // @ts-ignore
-                max(data.map((d) => x.convert(d)))
-              : max(data.map((d: any) => d[x.key])),
-          ]);
+      const startPinned = isFiniteNumber(x.start);
+      const endPinned = isFiniteNumber(x.end);
+      // When both ends are pinned, skip the data walk so x.convert is not called.
+      let dataStart;
+      let dataEnd;
+      if (!startPinned || !endPinned) {
+        [dataStart, dataEnd] =
+          x.scalingFunction === 'time'
+            ? d3Extent(mapPresent((d) => toDateTime(d)))
+            : d3Extent(
+                mapPresent((d) =>
+                  // @ts-ignore
+                  x.convert ? x.convert(d) : d[x.key]
+                )
+              );
+      }
+      xFunction.domain([
+        startPinned ? x.start : dataStart,
+        endPinned ? x.end : dataEnd,
+      ]);
     };
 
     setDefaultXDomain(xFn);

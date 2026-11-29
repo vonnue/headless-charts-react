@@ -6,7 +6,7 @@ import {
   useRef,
   type CSSProperties,
 } from 'react';
-import { max, min } from 'd3-array';
+import { extent, max, min } from 'd3-array';
 import { format as d3format } from 'd3-format';
 import {
   scaleBand,
@@ -651,12 +651,25 @@ export const BarRenderer = <TData,>(
     let dataMin: number | undefined;
     let dataMax: number | undefined;
     if (!stacked) {
-      dataMin = min(effectiveSeries, (column) =>
-        min(effectiveData, (d) => valueOf(d, column.key)),
-      );
-      dataMax = max(effectiveSeries, (column) =>
-        max(effectiveData, (d) => valueOf(d, column.key)),
-      );
+      // One extent per series, skipping sparse holes (for-of would visit
+      // them as undefined and throw in valueOf). No rows×series array.
+      const mins: (number | undefined)[] = [];
+      const maxes: (number | undefined)[] = [];
+      for (const column of effectiveSeries) {
+        const [lo, hi] = extent(
+          (function* (): Generator<number> {
+            for (let i = 0; i < effectiveData.length; i++) {
+              if (!(i in effectiveData)) continue;
+              const v = valueOf(effectiveData[i], column.key);
+              if (v !== undefined) yield v;
+            }
+          })(),
+        );
+        mins.push(lo);
+        maxes.push(hi);
+      }
+      dataMin = min(mins.filter((v): v is number => v !== undefined));
+      dataMax = max(maxes.filter((v): v is number => v !== undefined));
     } else if (anyFinite) {
       if (layout === '100%') {
         dataMin = 0;

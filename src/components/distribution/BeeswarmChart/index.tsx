@@ -3,12 +3,13 @@ import { extent } from 'd3-array';
 import { scaleBand, scaleLinear } from 'd3-scale';
 import { select } from 'd3-selection';
 import 'd3-transition';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { twMerge } from 'tailwind-merge';
 
 import { drawAxis } from '@/hooks/useAxis';
 import useTooltip from '@/hooks/useTooltip';
 import useChartSize from '@/hooks/useChartSize';
+import useIsomorphicLayoutEffect from '@/hooks/useIsomorphicLayoutEffect';
 import { ChartProps, TooltipConfig } from '@/types';
 import { chartClassName } from '@/utils';
 import { isFiniteNumber, niceDomain, resolveBound } from '@/utils/domain';
@@ -194,7 +195,7 @@ const BeeswarmChart = <TData = any,>({ // eslint-disable-line @typescript-eslint
   // The hook handlers are new each render but read the latest config, so the
   // d3 listeners call them through a ref instead of making them redraw deps.
   const tooltipHandlers = useRef<TooltipHandlers | null>(null);
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     tooltipHandlers.current = { onMouseOver, onMouseMove, onMouseLeave };
   });
 
@@ -248,13 +249,6 @@ const BeeswarmChart = <TData = any,>({ // eslint-disable-line @typescript-eslint
         `BeeswarmChart#${id}: gap must be finite and ≥ 0; falling back to ${DEFAULT_GAP}.`
       );
 
-    const values: number[] = [];
-    grouped.order.forEach((key) => {
-      grouped.groups.get(key)?.forEach((o) => values.push(o.value));
-    });
-    const [rawLo, rawHi] = values.length
-      ? (extent(values) as [number, number])
-      : [0, 0];
     let start = resolveBound(value.start, undefined);
     let end = resolveBound(value.end, undefined);
     if (start !== undefined && end !== undefined && start > end) {
@@ -263,6 +257,21 @@ const BeeswarmChart = <TData = any,>({ // eslint-disable-line @typescript-eslint
         `BeeswarmChart#${id}: value.start (${start}) > value.end (${end}); both pins are ignored.`
       );
       start = end = undefined;
+    }
+    // Skip the data walk when both pins are valid; otherwise take a lazy
+    // extent over the grouped observations (no intermediate values array).
+    let rawLo = 0;
+    let rawHi = 0;
+    if (start === undefined || end === undefined) {
+      const [lo, hi] = extent(function* () {
+        for (const key of grouped.order) {
+          const obs = grouped.groups.get(key);
+          if (!obs) continue;
+          for (const o of obs) yield o.value;
+        }
+      }());
+      rawLo = lo ?? 0;
+      rawHi = hi ?? 0;
     }
     const domain = niceDomain(rawLo, rawHi, { start, end });
 
@@ -318,15 +327,23 @@ const BeeswarmChart = <TData = any,>({ // eslint-disable-line @typescript-eslint
       ),
     });
 
+    // Value-axis ends sit flush on the plot edge, so pad the clip by
+    // radius + 1 along that axis: dots at the exact min/max stay intact,
+    // while a narrowed pin still clips out-of-domain dots.
+    const clipPad = radius + 1;
+    const clipX = vertical ? plotLeft : plotLeft - clipPad;
+    const clipY = vertical ? plotTop - clipPad : plotTop;
+    const clipW = (plotRight - plotLeft) + (vertical ? 0 : 2 * clipPad);
+    const clipH = (plotBottom - plotTop) + (vertical ? 2 * clipPad : 0);
     const clipId = `${id}-plot-clip`;
     root
       .append('clipPath')
       .attr('id', clipId)
       .append('rect')
-      .attr('x', plotLeft)
-      .attr('y', plotTop)
-      .attr('width', plotRight - plotLeft)
-      .attr('height', plotBottom - plotTop);
+      .attr('x', clipX)
+      .attr('y', clipY)
+      .attr('width', clipW)
+      .attr('height', clipH);
     const marksG = root
       .append('g')
       .attr('class', 'marks')
@@ -409,12 +426,12 @@ const BeeswarmChart = <TData = any,>({ // eslint-disable-line @typescript-eslint
     refreshChart();
     // Hold the node: on unmount the cleanup runs after the svg has left the
     // document, so a lookup by id would find nothing to interrupt.
-    const svg = select(`#${id}`).node();
+    const svg = svgRef.current;
     return () => {
       interruptTransitions(svg);
     };
     // A style/className size change reaches refreshChart through useChartSize.
-  }, [refreshChart, id, measured]);
+  }, [refreshChart, measured]);
 
   const titleId = title ? `${id}-title` : undefined;
   const descId = description ? `${id}-desc` : undefined;

@@ -286,6 +286,13 @@ const AreaChart = <TData = any,>({
     const xFn =
       x.scalingFunction === 'time' ? createTimeScale(x) : scaleLinear();
 
+    // Present slots only, matching Array#map: sparse holes are skipped.
+    const mapPresent = function* <T>(fn: (d: TData, i: number) => T): Generator<T> {
+      for (let i = 0; i < data.length; i++) {
+        if (i in data) yield fn(data[i], i);
+      }
+    };
+
     const setDefaultXDomain = (xFunction: any) => {
       const startPinned = isFiniteNumber(x.start);
       const endPinned = isFiniteNumber(x.end);
@@ -295,10 +302,12 @@ const AreaChart = <TData = any,>({
       if (!startPinned || !endPinned) {
         [dataStart, dataEnd] =
           x.scalingFunction === 'time'
-            ? d3Extent(data, (d) => toDateTime(d))
-            : d3Extent(data, (d: any) =>
-                // @ts-ignore
-                x.convert ? x.convert(d) : d[x.key]
+            ? d3Extent(mapPresent((d) => toDateTime(d)))
+            : d3Extent(
+                mapPresent((d) =>
+                  // @ts-ignore
+                  x.convert ? x.convert(d) : d[x.key]
+                )
               );
       }
       xFunction.domain([

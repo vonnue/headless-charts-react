@@ -144,7 +144,7 @@
       "count": 6
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/no-unused-expressions": {
       "count": 3
@@ -183,7 +183,7 @@
       "count": 37
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 22
+      "count": 20
     },
     "@typescript-eslint/no-unused-expressions": {
       "count": 18

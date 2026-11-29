@@ -651,17 +651,25 @@ export const BarRenderer = <TData,>(
     let dataMin: number | undefined;
     let dataMax: number | undefined;
     if (!stacked) {
-      // One lazy pass: no rows×series temporary array. extent skips nothing
-      // we wouldn't already drop — valueOf returns undefined for non-finite.
-      function* finiteValues(): Generator<number> {
-        for (const column of effectiveSeries) {
-          for (const d of effectiveData) {
-            const v = valueOf(d, column.key);
-            if (v !== undefined) yield v;
-          }
-        }
+      // One extent per series, skipping sparse holes (for-of would visit
+      // them as undefined and throw in valueOf). No rows×series array.
+      const mins: (number | undefined)[] = [];
+      const maxes: (number | undefined)[] = [];
+      for (const column of effectiveSeries) {
+        const [lo, hi] = extent(
+          (function* (): Generator<number> {
+            for (let i = 0; i < effectiveData.length; i++) {
+              if (!(i in effectiveData)) continue;
+              const v = valueOf(effectiveData[i], column.key);
+              if (v !== undefined) yield v;
+            }
+          })(),
+        );
+        mins.push(lo);
+        maxes.push(hi);
       }
-      [dataMin, dataMax] = extent(finiteValues());
+      dataMin = min(mins.filter((v): v is number => v !== undefined));
+      dataMax = max(maxes.filter((v): v is number => v !== undefined));
     } else if (anyFinite) {
       if (layout === '100%') {
         dataMin = 0;

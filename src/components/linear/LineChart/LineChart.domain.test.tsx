@@ -22,6 +22,13 @@ const data = [
 const ticks = (container: HTMLElement, side: 'left' | 'right') =>
   tickPositions(container.querySelector(`.axis--${side}-y`), 'vertical');
 
+// Read only M/L y-coordinates so the test doesn't depend on the curve type.
+const pathYs = (container: HTMLElement, id: string) => {
+  const d =
+    container.querySelector(`#${id} .left-series`)?.getAttribute('d') ?? '';
+  return Array.from(d.matchAll(/[ML][-\d.e]+,([-\d.e]+)/g), (m) => Number(m[1]));
+};
+
 describe('LineChart y start/end domain (F4)', () => {
   it('a pinned start/end on a right-axis series narrows the right axis', () => {
     const { container } = render(
@@ -120,5 +127,56 @@ describe('LineChart y start/end domain (F4)', () => {
     const left = ticks(container, 'left');
     expect(left.get('0')).toBeCloseTo(BOTTOM, 2);
     expect(left.get('20')).toBeCloseTo(TOP, 2);
+  });
+});
+
+describe('LineChart extent over sparse data and mixed-type series', () => {
+  it('skips missing slots in a sparse data array and keeps the data domain', () => {
+    const sparse: { t: number; a: number }[] = [];
+    sparse[0] = { t: 1, a: 5 };
+    sparse[2] = { t: 3, a: 15 };
+
+    const { container } = render(
+      <LineChart
+        {...layout}
+        id='line-sparse-slots'
+        data={sparse}
+        x={{ key: 't' }}
+        y={[{ key: 'a', symbol: 'none' }]}
+      />
+    );
+    // Domain [5, 15] from the present rows; reading the hole as undefined throws.
+    // d3's ticks sit inside the domain (6, 8, …, 14), so assert the path ends.
+    const ys = pathYs(container, 'line-sparse-slots');
+    expect(ys).toHaveLength(2);
+    expect(ys[0]).toBeCloseTo(BOTTOM, 2);
+    expect(ys[1]).toBeCloseTo(TOP, 2);
+  });
+
+  it('combines per-series y extents so mixed types keep the numeric domain', () => {
+    const { container } = render(
+      <LineChart
+        {...layout}
+        id='line-mixed-type-extent'
+        data={[
+          { t: 1, a: 5, b: '10' },
+          { t: 2, a: 6, b: '2' },
+        ]}
+        x={{ key: 't' }}
+        y={[
+          { key: 'a', symbol: 'none' },
+          { key: 'b', symbol: 'none' },
+        ]}
+      />
+    );
+    // Per-series: [5, 6] and ['10', '2']; combined with min-of-mins / max-of-maxes
+    // this stays [5, 6]. A flattened extent becomes [2, 2].
+    const ys = pathYs(container, 'line-mixed-type-extent');
+    expect(ys[0]).toBeCloseTo(BOTTOM, 2);
+    expect(ys[ys.length - 1]).toBeCloseTo(TOP, 2);
+    const left = ticks(container, 'left');
+    expect(left.get('5.0')).toBeCloseTo(BOTTOM, 2);
+    expect(left.get('6.0')).toBeCloseTo(TOP, 2);
+    expect(left.has('2')).toBe(false);
   });
 });

@@ -204,6 +204,44 @@ describe('AreaChart fan chart (#103)', () => {
     expect(ticks.get('40')).toBeUndefined();
   });
 
+  it('spreads a zero-width fan y-domain for equal pins and for flat data', () => {
+    const { container: pinned } = render(
+      <AreaChart
+        {...layout}
+        id="fan-equal-pins"
+        data={[
+          { year: 2020, median: 10, lo: 0, hi: 40 },
+          { year: 2021, median: 20, lo: 5, hi: 35 },
+        ]}
+        x={{ key: 'year' }}
+        y={[{ key: 'median', start: 10, end: 10 }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+    // Equal pins 10/10 go through niceDomain → [9, 11].
+    // d3 labels these ticks "9.0" / "11.0" because 9.5 and 10.5 are also drawn.
+    const pinnedTicks = yTicks(pinned);
+    expect(pinnedTicks.get('9.0')).toBeCloseTo(BOTTOM, 2);
+    expect(pinnedTicks.get('11.0')).toBeCloseTo(TOP, 2);
+
+    const { container: flat } = render(
+      <AreaChart
+        {...layout}
+        id="fan-flat-data"
+        data={[
+          { year: 2020, median: 10, lo: 10, hi: 10 },
+          { year: 2021, median: 10, lo: 10, hi: 10 },
+        ]}
+        x={{ key: 'year' }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+    const flatTicks = yTicks(flat);
+    expect(flatTicks.get('9.0')).toBeCloseTo(BOTTOM, 2);
+    expect(flatTicks.get('11.0')).toBeCloseTo(TOP, 2);
+  });
+
   it('does not call x.convert when both x bounds are pinned in fan mode', () => {
     const convert = () => {
       throw new Error('x.convert should not run when both x bounds are pinned');

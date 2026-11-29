@@ -18,7 +18,7 @@ import {
   TooltipConfig,
 } from '@/types';
 import { timeFormat, utcFormat } from 'd3-time-format';
-import { isFiniteNumber, pinnedEnd, pinnedStart, resolveBound } from '@/utils/domain';
+import { isFiniteNumber, niceDomain, pinnedEnd, pinnedStart } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { createTimeScale, isUtcTime, makeDateParser } from '@/utils/timeScale';
 import { tooltipRows } from '@/utils/tooltipRows';
@@ -433,52 +433,59 @@ const AreaChart = <TData = any,>({
     let dataStacked: ReturnType<ReturnType<typeof stack>> | undefined;
 
     if (isFan) {
-      const mins: number[] = [];
-      const maxes: number[] = [];
-      const pushExtent = (values: Iterable<number>) => {
-        const [lo, hi] = d3Extent(values);
-        if (isFiniteNumber(lo)) mins.push(lo);
-        if (isFiniteNumber(hi)) maxes.push(hi);
-      };
+      const yStartPin = pinnedStart(y.map((column) => column.start));
+      const yEndPin = pinnedEnd(y.map((column) => column.end));
+      const bothPinned = yStartPin !== undefined && yEndPin !== undefined;
 
-      for (const column of y) {
-        pushExtent(
-          (function* () {
-            for (const value of mapPresent((d) =>
-              finiteValue((d as Record<string, unknown>)[column.key])
-            )) {
-              if (value !== undefined) yield value;
-            }
-          })()
-        );
+      let dataMin = 0;
+      let dataMax = 0;
+      // When both ends are pinned, skip the data walk (same as setDefaultXDomain).
+      if (!bothPinned) {
+        const mins: number[] = [];
+        const maxes: number[] = [];
+        const pushExtent = (values: Iterable<number>) => {
+          const [lo, hi] = d3Extent(values);
+          if (isFiniteNumber(lo)) mins.push(lo);
+          if (isFiniteNumber(hi)) maxes.push(hi);
+        };
+
+        for (const column of y) {
+          pushExtent(
+            (function* () {
+              for (const value of mapPresent((d) =>
+                finiteValue((d as Record<string, unknown>)[column.key])
+              )) {
+                if (value !== undefined) yield value;
+              }
+            })()
+          );
+        }
+
+        for (const band of bands) {
+          pushExtent(
+            (function* () {
+              for (let i = 0; i < data.length; i++) {
+                if (!(i in data)) continue;
+                const row = data[i] as Record<string, unknown>;
+                const lo = finiteValue(row[band.low]);
+                const hi = finiteValue(row[band.high]);
+                if (lo === undefined || hi === undefined || lo > hi) continue;
+                yield lo;
+                yield hi;
+              }
+            })()
+          );
+        }
+
+        dataMin = mins.length ? (min(mins) ?? 0) : 0;
+        dataMax = maxes.length ? (max(maxes) ?? 0) : 0;
       }
 
-      for (const band of bands) {
-        pushExtent(
-          (function* () {
-            for (let i = 0; i < data.length; i++) {
-              if (!(i in data)) continue;
-              const row = data[i] as Record<string, unknown>;
-              const lo = finiteValue(row[band.low]);
-              const hi = finiteValue(row[band.high]);
-              if (lo === undefined || hi === undefined || lo > hi) continue;
-              yield lo;
-              yield hi;
-            }
-          })()
-        );
-      }
-
-      yDomain = [
-        resolveBound(
-          pinnedStart(y.map((column) => column.start)),
-          mins.length ? (min(mins) ?? 0) : 0
-        ),
-        resolveBound(
-          pinnedEnd(y.map((column) => column.end)),
-          maxes.length ? (max(maxes) ?? 0) : 0
-        ),
-      ];
+      yDomain = niceDomain(
+        bothPinned ? yStartPin : dataMin,
+        bothPinned ? yEndPin : dataMax,
+        { start: yStartPin, end: yEndPin }
+      );
     } else {
       const stackerFn = stack().keys(y.map((column) => column.key));
 
@@ -606,21 +613,22 @@ const AreaChart = <TData = any,>({
         fanG.attr('clip-path', `url(#${revealId})`);
       }
 
+      const presentRows = Array.from(mapPresent((d) => d));
+      const bisectFan = d3
+        .bisector((d: TData) =>
+          x.scalingFunction === 'time'
+            ? toDateTime(d).getTime()
+            : Number((d as Record<string, unknown>)[x.key])
+        )
+        .left;
+
       const closestFanDatum = (event: MouseEvent): TData | undefined => {
-        const rows = Array.from(mapPresent((d) => d));
-        if (rows.length === 0) return undefined;
+        if (presentRows.length === 0) return undefined;
         const [mouseX] = d3.pointer(event);
         const x0 = xFn.invert(mouseX);
-        const bisect = d3
-          .bisector((d: TData) =>
-            x.scalingFunction === 'time'
-              ? toDateTime(d).getTime()
-              : Number((d as Record<string, unknown>)[x.key])
-          )
-          .left;
-        const i = bisect(rows, x0, 1);
-        const d0 = rows[Math.max(0, i - 1)];
-        const d1 = rows[Math.min(rows.length - 1, i)];
+        const i = bisectFan(presentRows, x0, 1);
+        const d0 = presentRows[Math.max(0, i - 1)];
+        const d1 = presentRows[Math.min(presentRows.length - 1, i)];
         if (d0 == null) return d1;
         if (d1 == null) return d0;
         const x0n = Number(x0);

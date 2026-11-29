@@ -129,6 +129,10 @@ export const renderAgentsMarkdown = (
     .sort((a, b) => a.asked.localeCompare(b.asked))
     .forEach((row) => lines.push(`| ${row.asked} | ${row.render} | ${row.config} |`));
   lines.push('');
+  lines.push(
+    "Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `value.min` / `value.max`.",
+  );
+  lines.push('');
 
   lines.push('## Decision table');
   lines.push('');

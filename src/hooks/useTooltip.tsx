@@ -6,11 +6,11 @@ import { TooltipConfig } from '@/types';
 import { isDevEnvironment } from '@/utils/devEnvironment';
 import { tooltipRows } from '@/utils/tooltipRows';
 
-/** @deprecated Use TooltipConfig from '../types' instead */
+/** @deprecated Use TooltipConfig from '../types' instead. Will be removed in 0.4.0. */
 export type TooltipObjectType = TooltipConfig;
 
 export interface TooltipProps {
-  tooltip?: TooltipObjectType;
+  tooltip?: TooltipConfig;
   defaultHtml?: (d: any, i?: number) => string;
   id?: string;
 }
@@ -23,7 +23,7 @@ interface TooltipState {
   /** False before mount and after unmount: handlers do nothing then. */
   mounted: boolean;
   /** Latest config, so handlers read current props. */
-  tooltip?: TooltipObjectType;
+  tooltip?: TooltipConfig;
   defaultHtml?: TooltipProps['defaultHtml'];
   /** True once the missing-event warning has been logged by this instance. */
   warnedMissingEvent: boolean;
@@ -37,7 +37,8 @@ export interface UseTooltipResult {
    * Selection of the tooltip element as it was in the DOM at render time:
    * empty on the first render and on the render where `id` changes.
    * @deprecated Use `getTooltipDiv()`, which returns the live element from
-   * mount effects and from callbacks captured on the first render.
+   * mount effects and from callbacks captured on the first render. Will be
+   * removed in 0.4.0.
    */
   tooltipDiv: TooltipSelection;
   /**
@@ -73,7 +74,7 @@ const asAdoptable = (
 };
 
 /** The element a hook with this config would use, if it already exists. */
-const findExisting = (id: string | undefined, tooltip?: TooltipObjectType) =>
+const findExisting = (id: string | undefined, tooltip?: TooltipConfig) =>
   (tooltip ? asAdoptable(document.getElementById('tooltip'), id) : null) ??
   asAdoptable(document.getElementById(`tooltip-${id}`), id);
 

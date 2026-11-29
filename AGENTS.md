@@ -92,6 +92,8 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | WaffleChart, heatmap, categorical heatmap, matrix chart, grid chart, tile chart | [`WaffleChart`](#wafflechart) | Base component, no extra configuration |
 | Waterfall chart, waterfall, bridge chart, cascade chart, flying bricks chart | [`BarChart`](#barchart) | Set `waterfall` (or `waterfall={{ padding: 4 }}` to narrow the steps). Each series becomes its own step within the category, starting where the previous one ended. `waterfall` wins over `stacking`. |
 
+Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `value.min` / `value.max`.
+
 ## Decision table
 
 Find the question being asked, then pick among the candidates.
@@ -1955,7 +1957,7 @@ Prefer `<BoxPlot>` with the prop set in new code. `BoxPlotH` and `BoxPlotV` are 
 | Prop | Role | Required | Notes |
 | --- | --- | --- | --- |
 | `x` | category | yes | Vertical (default): the category axis — key holding the group label, one box per group; set `bin` here to group a continuous field into bands, or `scalingFunction: "time"` for dates. Horizontal: the value axis — config naming the statistic keys (see `y`). |
-| `y` | value | yes | Vertical (default): the value axis — config naming the statistic keys `minKey`, `maxKey`, `midKey`, `boxStart` and `boxEnd`; no `key` is needed. `start`/`end` pin the domain (`min`/`max` are deprecated aliases). When the category axis has `bin` and `valueKey` is set the statistics are computed and these keys can be omitted. Horizontal: the category axis (see `x`). |
+| `y` | value | yes | Vertical (default): the value axis — config naming the statistic keys `minKey`, `maxKey`, `midKey`, `boxStart` and `boxEnd`; no `key` is needed. `start`/`end` pin the domain (`min`/`max` are deprecated aliases and will be removed in 0.4.0). When the category axis has `bin` and `valueKey` is set the statistics are computed and these keys can be omitted. Horizontal: the category axis (see `x`). |
 | `orientation` | shape | no | `"vertical"` (default: groups on `x`, statistics on `y`) or `"horizontal"` (groups on `y`, statistics on `x`). When omitted it is inferred from where the statistic keys or `bin` sit. |
 | `valueKey` | quantitative | no | Names the raw continuous field the box statistics are computed from. Required for binned mode — without it `bin` on the category axis is ignored. |
 

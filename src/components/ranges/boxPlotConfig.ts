@@ -42,9 +42,9 @@ export interface BoxPlotStatKeys<TData = unknown> {
 export interface BoxPlotValueAxisBase<
   TData = unknown,
 > extends ValueAxisConfig<TData> {
-  /** @deprecated Use start */
+  /** @deprecated Use start. Will be removed in 0.4.0. */
   min?: number;
-  /** @deprecated Use end */
+  /** @deprecated Use end. Will be removed in 0.4.0. */
   max?: number;
   /** Class names keyed by category value */
   classNameMap?: Record<string, string>;

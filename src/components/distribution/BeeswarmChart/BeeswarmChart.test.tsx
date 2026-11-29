@@ -167,6 +167,48 @@ describe('BeeswarmChart', () => {
     expect(cxs[1]).toBeCloseTo(hScale(10), 5);
   });
 
+  it('clip rect pads past the plot edge by at least radius along the value axis', () => {
+    const data = rows(['A', [0, 10]]);
+    const radius = 6;
+    const { unmount } = render(
+      <BeeswarmChart
+        id='b-clip-v'
+        data={data}
+        {...defaultProps}
+        radius={radius}
+      />
+    );
+    const p = plotOf();
+    const vClip = document.querySelector('#b-clip-v-plot-clip rect');
+    expect(vClip).toBeTruthy();
+    expect(num(vClip, 'y')).toBeLessThanOrEqual(p.top - radius);
+    expect(num(vClip, 'y') + num(vClip, 'height')).toBeGreaterThanOrEqual(
+      p.bottom + radius
+    );
+    // Category axis stays flush to the plot.
+    expect(num(vClip, 'x')).toBe(p.left);
+    expect(num(vClip, 'width')).toBe(p.right - p.left);
+    unmount();
+
+    render(
+      <BeeswarmChart
+        id='b-clip-h'
+        data={data}
+        {...defaultProps}
+        radius={radius}
+        orientation='horizontal'
+      />
+    );
+    const hClip = document.querySelector('#b-clip-h-plot-clip rect');
+    expect(hClip).toBeTruthy();
+    expect(num(hClip, 'x')).toBeLessThanOrEqual(p.left - radius);
+    expect(num(hClip, 'x') + num(hClip, 'width')).toBeGreaterThanOrEqual(
+      p.right + radius
+    );
+    expect(num(hClip, 'y')).toBe(p.top);
+    expect(num(hClip, 'height')).toBe(p.bottom - p.top);
+  });
+
   it('pins value.start / value.end, and ignores inverted pins', () => {
     const data = rows(['A', [0, 10]]);
     const { unmount } = render(

@@ -190,7 +190,7 @@ interface Group {
  *   densities — use BoxPlot
  * - The five-number summary is already computed and there are no raw samples
  *   — use BoxPlot
- * - Groups have very few samples (well under 20) — use ScatterPlot, or
+ * - Groups have very few samples (well under 20) — use BeeswarmChart, or
  *   BoxPlot if a summary is enough
  * - Only one group's distribution is shown — use BarChart with `x.bin`
  * - Densities are already precomputed — use AreaChart; ViolinChart always
@@ -235,8 +235,10 @@ interface Group {
  * @see BoxPlot — only the five-number summary matters, with
  *   orientation="horizontal" for long labels
  * @see BarChart — one group's distribution as a histogram — set `x.bin`
- * @see ScatterPlot — very small samples per group, or every point should
- *   stay visible
+ * @see BeeswarmChart — every raw observation should stay visible as a
+ *   packed, non-overlapping dot
+ * @see ScatterPlot — two continuous measures, or a second numeric axis,
+ *   should stay visible
  * @see AreaChart — densities are already precomputed
  */
 /* catalog:end */

@@ -27,6 +27,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | AreaChart, area graph, stacked area chart, mountain chart | [`AreaChart`](#areachart) | Base component, no extra configuration |
 | BarChart, bar chart, bar graph, column chart, column graph, vertical bar chart, grouped bar chart, grouped column chart, clustered column chart, clustered bar chart | [`BarChart`](#barchart) | Base component, no extra configuration |
 | BarChartStacked | [`BarChart`](#barchart) | Wrapper component: same as `<BarChart orientation="horizontal" stacking={{ type: "normal" }}>` (Horizontal stacked bar chart) |
+| BeeswarmChart, beeswarm, dot strip, swarm plot | [`BeeswarmChart`](#beeswarmchart) | Base component, no extra configuration |
 | Binned 2D histogram, binned heatmap, two-dimensional histogram | [`WaffleChart`](#wafflechart) | Set `bin` on `x` and/or `y`; each cell then shows the count for that (xBin, yBin) pair rather than a value from the data. |
 | Binned box plot, box plot from raw data, grouped distribution plot, binned box plot (vertical), vertical box plot from raw data, distribution by band | [`BoxPlot`](#boxplot) | Set `bin` on the category-axis config (`x` in vertical, `y` in horizontal) and pass `valueKey` naming the field to summarise. Both are needed: the statistic keys on the value axis are then computed internally and can be omitted (any given are ignored). `bin` without `valueKey` is ignored, and the value axis still needs `minKey`, `maxKey`, `boxStart`, `boxEnd` and `midKey`. Use `bin.thresholds` for explicit band edges. |
 | BoxPlot, box plot, box and whisker plot, box and whisker chart, box chart, quartile plot, vertical box plot | [`BoxPlot`](#boxplot) | Base component, no extra configuration |
@@ -143,6 +144,7 @@ Find the question being asked, then pick among the candidates.
 | [`BarChart`](#barchart) | Histogram of raw continuous values — set `x.bin` (or `orientation="horizontal"` and `y.bin`) and bar lengths become counts |
 | [`BoxPlot`](#boxplot) | Compare the spread, median and quartiles of several groups — set `orientation="horizontal"` for long group labels |
 | [`ViolinChart`](#violinchart) | Compare the full shape (peaks, skew, multimodality) of a raw measure across groups — not just the five-number summary |
+| [`BeeswarmChart`](#beeswarmchart) | Every raw observation should stay visible as a non-overlapping dot packed by group — unlike a box or violin, which summarise |
 | [`ScatterPlot`](#scatterplot) | Two-dimensional density — set `x.bin` or `y.bin` for a binned heatmap |
 
 ### What is the interval, or the movement between two states?
@@ -1323,6 +1325,68 @@ Draws each row’s work as a horizontal bar spanning its start and end dates, on
 - [`RangePlot`](#rangeplot) — intervals are numeric ranges rather than moments in time
 - [`AreaChart`](#areachart) — a continuous quantity is being tracked over time
 
+### BeeswarmChart
+
+One non-overlapping dot per raw value in each group, packed along the category band so every observation stays visible.
+
+**Category:** `distribution` · **Answers:** `distribution` · **Storybook:** Distribution/BeeswarmChart/Intro
+
+**Also called:** beeswarm, dot strip, swarm plot
+
+**Use when**
+
+- Every raw observation should stay visible as a non-overlapping dot, packed by group
+- The audience should see clustering, gaps and outliers in the raw values, not only a summary
+- Sample sizes are modest enough that individual dots can be told apart
+- Group labels are long or groups should run top → bottom — set `orientation="horizontal"`
+
+**Do not use when**
+
+- Only the median and quartiles matter — use BoxPlot
+- The full density shape (peaks, skew, multimodality) matters more than individual points, and each group has enough samples — use ViolinChart
+- Both axes are continuous measures — use ScatterPlot
+- There are so many points that a packed swarm would overflow the band or become unreadable — use ViolinChart, or BarChart with `x.bin`
+- A barcode / strip plot (dots or ticks on the value axis with no packing) is what is needed — not this component
+
+**Data**
+
+- `data` shape: records
+- Rows: ideal 8–200, max 2000 — Per group. Past a few hundred points in one group the swarm may exceed the band and later dots are clamped (and may overlap) at the edge.
+
+| Prop | Role | Required | Notes |
+| --- | --- | --- | --- |
+| `category` | category | yes | Grouping key; one swarm per distinct value, in first-appearance order (or `category.order`). |
+| `value` | quantitative | yes | Raw sample key, one row per observation. Non-finite values and sparse-array holes are skipped. |
+| `label` | label | no | Optional key shown in the default tooltip when the cell is non-empty. |
+| `classNameMap` | color | no | Optional class per group. Colour names the group; position is the value. |
+
+**Required props:** `id`, `data`, `category`, `value`
+
+```tsx
+<BeeswarmChart
+  id="salaries"
+  className="w-full h-80"
+  data={data}
+  category={{ key: 'dept', axis: { label: 'Department' } }}
+  value={{ key: 'salary', className: 'fill-slate-400 stroke-slate-600', axis: { label: 'Salary' } }}
+  classNameMap={{ Eng: 'fill-sky-400', Sales: 'fill-amber-400', Ops: 'fill-emerald-400' }}
+  label={{ key: 'name' }}
+  tooltip={{}}
+  title="Salary by department"
+/>
+```
+
+**Options**
+
+- **Horizontal** — Set `orientation="horizontal"` to run groups top → bottom.
+- **Radius and gap** — Set `radius` (default 4) and `gap` (default 1) in pixels. Centres stay at least `2 * radius + gap` apart within a group, then offsets are clamped to the category band.
+
+**Consider instead**
+
+- [`ViolinChart`](#violinchart) — the full density shape matters more than individual points
+- [`BoxPlot`](#boxplot) — only the five-number summary matters, with orientation="horizontal" for long labels
+- [`ScatterPlot`](#scatterplot) — both axes are continuous, or a second numeric dimension should stay visible
+
 ### ParallelCoordinatesChart
 
 One axis per measure, each with its own scale, and one line per record across them, showing clusters, trade-offs and outliers across many measures.
@@ -1533,7 +1597,7 @@ One point per record positioned by two measures, revealing correlation, clusters
 
 **Do not use when**
 
-- One axis is categorical rather than numeric — use BarChart or LollipopChart
+- One axis is categorical rather than numeric — use BeeswarmChart when every raw point should stay visible, or BarChart or LollipopChart for a summary
 - There are only a handful of records — a table or bar chart communicates more directly
 - Overplotting hides the pattern — switch to the binned heatmap mode or use WaffleChart
 - The x axis is time and the sequence is the point — use LineChart
@@ -1660,6 +1724,7 @@ Bins points into a grid and colours each cell by how many fell into it, revealin
 
 **Consider instead**
 
+- [`BeeswarmChart`](#beeswarmchart) — one axis is categorical and every raw value should stay visible as a packed, non-overlapping dot
 - [`WaffleChart`](#wafflechart) — both axes are categorical or binned and density is the message
 - [`LineChart`](#linechart) — x is time and the sequence matters
 - [`BoxPlot`](#boxplot) — comparing the spread of a measure across groups rather than two measures
@@ -1944,7 +2009,7 @@ Prefer `<BoxPlot>` with the prop set in new code. `BoxPlotH` and `BoxPlotV` are 
 
 **Do not use when**
 
-- Every underlying point should be visible — use ScatterPlot
+- Every underlying point should be visible — use BeeswarmChart
 - The interval is a plain min–max rather than a statistical summary — use RangePlot
 - The audience will not read quartiles; a histogram via BarChart with `x.bin` is more intuitive
 - Only the central value matters — use BarChart
@@ -2088,7 +2153,8 @@ A vertical box plot whose x axis parses real dates and spaces boxes proportional
 **Consider instead**
 
 - [`RangePlot`](#rangeplot) — showing a plain min–max interval rather than quartiles
-- [`ScatterPlot`](#scatterplot) — individual records should stay visible
+- [`BeeswarmChart`](#beeswarmchart) — every raw observation should stay visible as a packed, non-overlapping dot
+- [`ScatterPlot`](#scatterplot) — two continuous measures should stay visible
 - [`BarChart`](#barchart) — a histogram of one group is enough — set `x.bin`
 - [`ViolinChart`](#violinchart) — the full density, not just the five-number summary, matters
 
@@ -2315,7 +2381,7 @@ Mirrored kernel-density shapes, one per group, showing the full distribution of 
 
 - Only the median and quartiles matter, or the audience will not read densities — use BoxPlot
 - The five-number summary is already computed and there are no raw samples — use BoxPlot
-- Groups have very few samples (well under 20) — use ScatterPlot, or BoxPlot if a summary is enough
+- Groups have very few samples (well under 20) — use BeeswarmChart, or BoxPlot if a summary is enough
 - Only one group's distribution is shown — use BarChart with `x.bin`
 - Densities are already precomputed — use AreaChart; ViolinChart always estimates from raw rows
 - Colour would encode magnitude — colour names the group; density is width only
@@ -2388,7 +2454,8 @@ A half violin with the raw samples jittered on the empty side, showing density a
 
 - [`BoxPlot`](#boxplot) — only the five-number summary matters, with orientation="horizontal" for long labels
 - [`BarChart`](#barchart) — one group's distribution as a histogram — set `x.bin`
-- [`ScatterPlot`](#scatterplot) — very small samples per group, or every point should stay visible
+- [`BeeswarmChart`](#beeswarmchart) — every raw observation should stay visible as a packed, non-overlapping dot
+- [`ScatterPlot`](#scatterplot) — two continuous measures, or a second numeric axis, should stay visible
 - [`AreaChart`](#areachart) — densities are already precomputed
 
 ### BulletChart

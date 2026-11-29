@@ -124,6 +124,10 @@
           "when": "Compare the full shape (peaks, skew, multimodality) of a raw measure across groups — not just the five-number summary"
         },
         {
+          "name": "BeeswarmChart",
+          "when": "Every raw observation should stay visible as a non-overlapping dot packed by group — unlike a box or violin, which summarise"
+        },
+        {
           "name": "ScatterPlot",
           "when": "Two-dimensional density — set `x.bin` or `y.bin` for a binned heatmap"
         }
@@ -1430,6 +1434,103 @@
       ]
     },
     {
+      "name": "BeeswarmChart",
+      "aliases": [
+        "beeswarm",
+        "dot strip",
+        "swarm plot"
+      ],
+      "category": "distribution",
+      "summary": "One non-overlapping dot per raw value in each group, packed along the category band so every observation stays visible.",
+      "intents": [
+        "distribution"
+      ],
+      "data": {
+        "form": "records",
+        "encodings": [
+          {
+            "prop": "category",
+            "role": "category",
+            "required": true,
+            "description": "Grouping key; one swarm per distinct value, in first-appearance order (or `category.order`)."
+          },
+          {
+            "prop": "value",
+            "role": "quantitative",
+            "required": true,
+            "description": "Raw sample key, one row per observation. Non-finite values and sparse-array holes are skipped."
+          },
+          {
+            "prop": "label",
+            "role": "label",
+            "required": false,
+            "description": "Optional key shown in the default tooltip when the cell is non-empty."
+          },
+          {
+            "prop": "classNameMap",
+            "role": "color",
+            "required": false,
+            "description": "Optional class per group. Colour names the group; position is the value."
+          }
+        ],
+        "rowCount": {
+          "ideal": [
+            8,
+            200
+          ],
+          "max": 2000,
+          "note": "Per group. Past a few hundred points in one group the swarm may exceed the band and later dots are clamped (and may overlap) at the edge."
+        }
+      },
+      "useWhen": [
+        "Every raw observation should stay visible as a non-overlapping dot, packed by group",
+        "The audience should see clustering, gaps and outliers in the raw values, not only a summary",
+        "Sample sizes are modest enough that individual dots can be told apart",
+        "Group labels are long or groups should run top → bottom — set `orientation=\"horizontal\"`"
+      ],
+      "avoidWhen": [
+        "Only the median and quartiles matter — use BoxPlot",
+        "The full density shape (peaks, skew, multimodality) matters more than individual points, and each group has enough samples — use ViolinChart",
+        "Both axes are continuous measures — use ScatterPlot",
+        "There are so many points that a packed swarm would overflow the band or become unreadable — use ViolinChart, or BarChart with `x.bin`",
+        "A barcode / strip plot (dots or ticks on the value axis with no packing) is what is needed — not this component"
+      ],
+      "alternatives": [
+        {
+          "name": "ViolinChart",
+          "when": "the full density shape matters more than individual points"
+        },
+        {
+          "name": "BoxPlot",
+          "when": "only the five-number summary matters, with orientation=\"horizontal\" for long labels"
+        },
+        {
+          "name": "ScatterPlot",
+          "when": "both axes are continuous, or a second numeric dimension should stay visible"
+        }
+      ],
+      "requiredProps": [
+        "id",
+        "data",
+        "category",
+        "value"
+      ],
+      "example": "<BeeswarmChart\n  id=\"salaries\"\n  className=\"w-full h-80\"\n  data={data}\n  category={{ key: 'dept', axis: { label: 'Department' } }}\n  value={{ key: 'salary', className: 'fill-slate-400 stroke-slate-600', axis: { label: 'Salary' } }}\n  classNameMap={{ Eng: 'fill-sky-400', Sales: 'fill-amber-400', Ops: 'fill-emerald-400' }}\n  label={{ key: 'name' }}\n  tooltip={{}}\n  title=\"Salary by department\"\n/>",
+      "storybook": "Distribution/BeeswarmChart/Intro",
+      "variants": [
+        {
+          "kind": "option",
+          "name": "Horizontal",
+          "how": "Set `orientation=\"horizontal\"` to run groups top → bottom."
+        },
+        {
+          "kind": "option",
+          "name": "Radius and gap",
+          "how": "Set `radius` (default 4) and `gap` (default 1) in pixels. Centres stay at least `2 * radius + gap` apart within a group, then offsets are clamped to the category band."
+        }
+      ]
+    },
+    {
       "name": "ParallelCoordinatesChart",
       "aliases": [
         "parallel coordinates",
@@ -1758,13 +1859,17 @@
         "Point density matters more than individual records — set `x.bin` or `y.bin` for a binned heatmap"
       ],
       "avoidWhen": [
-        "One axis is categorical rather than numeric — use BarChart or LollipopChart",
+        "One axis is categorical rather than numeric — use BeeswarmChart when every raw point should stay visible, or BarChart or LollipopChart for a summary",
         "There are only a handful of records — a table or bar chart communicates more directly",
         "Overplotting hides the pattern — switch to the binned heatmap mode or use WaffleChart",
         "The x axis is time and the sequence is the point — use LineChart",
         "More than two or three numeric dimensions need comparing at once — use ParallelCoordinatesChart"
       ],
       "alternatives": [
+        {
+          "name": "BeeswarmChart",
+          "when": "one axis is categorical and every raw value should stay visible as a packed, non-overlapping dot"
+        },
         {
           "name": "WaffleChart",
           "when": "both axes are categorical or binned and density is the message"
@@ -2344,7 +2449,7 @@
         "Statistics should be derived from raw rows — set `bin` on the category axis with `valueKey`"
       ],
       "avoidWhen": [
-        "Every underlying point should be visible — use ScatterPlot",
+        "Every underlying point should be visible — use BeeswarmChart",
         "The interval is a plain min–max rather than a statistical summary — use RangePlot",
         "The audience will not read quartiles; a histogram via BarChart with `x.bin` is more intuitive",
         "Only the central value matters — use BarChart"
@@ -2355,8 +2460,12 @@
           "when": "showing a plain min–max interval rather than quartiles"
         },
         {
+          "name": "BeeswarmChart",
+          "when": "every raw observation should stay visible as a packed, non-overlapping dot"
+        },
+        {
           "name": "ScatterPlot",
-          "when": "individual records should stay visible"
+          "when": "two continuous measures should stay visible"
         },
         {
           "name": "BarChart",
@@ -2835,7 +2944,7 @@
       "avoidWhen": [
         "Only the median and quartiles matter, or the audience will not read densities — use BoxPlot",
         "The five-number summary is already computed and there are no raw samples — use BoxPlot",
-        "Groups have very few samples (well under 20) — use ScatterPlot, or BoxPlot if a summary is enough",
+        "Groups have very few samples (well under 20) — use BeeswarmChart, or BoxPlot if a summary is enough",
         "Only one group's distribution is shown — use BarChart with `x.bin`",
         "Densities are already precomputed — use AreaChart; ViolinChart always estimates from raw rows",
         "Colour would encode magnitude — colour names the group; density is width only"
@@ -2850,8 +2959,12 @@
           "when": "one group's distribution as a histogram — set `x.bin`"
         },
         {
+          "name": "BeeswarmChart",
+          "when": "every raw observation should stay visible as a packed, non-overlapping dot"
+        },
+        {
           "name": "ScatterPlot",
-          "when": "very small samples per group, or every point should stay visible"
+          "when": "two continuous measures, or a second numeric axis, should stay visible"
         },
         {
           "name": "AreaChart",

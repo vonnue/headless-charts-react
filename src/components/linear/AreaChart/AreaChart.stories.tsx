@@ -190,6 +190,47 @@ export const DivergingArea = meta.story({
   },
 });
 
+
+const fanData = [
+  { year: 2018, median: 20 },
+  { year: 2019, median: 22 },
+  { year: 2020, median: 21 },
+  { year: 2021, median: 24 },
+  { year: 2022, median: 27 },
+  { year: 2023, median: 29, p05: 22, p95: 36, p25: 26, p75: 32 },
+  { year: 2024, median: 31, p05: 20, p95: 42, p25: 26, p75: 36 },
+  { year: 2025, median: 34, p05: 18, p95: 50, p25: 27, p75: 41 },
+  { year: 2026, median: 36, p05: 16, p95: 58, p25: 27, p75: 45 },
+];
+
+/**
+ * A fan chart: a central forecast / median line with nested uncertainty
+ * bands. The 90% interval is listed first so it draws underneath the
+ * inner 50% band. Historical years have no band edges and are skipped
+ * by `.defined(...)`.
+ */
+export const FanChart = meta.story({
+  args: {
+    id: 'area-chart-fan',
+    className: 'w-full h-80',
+    data: fanData,
+    x: {
+      key: 'year',
+    },
+    y: [
+      {
+        key: 'median',
+        className: 'text-blue-800',
+      },
+    ],
+    bands: [
+      { low: 'p05', high: 'p95', className: 'text-blue-200', label: '90%' },
+      { low: 'p25', high: 'p75', className: 'text-blue-400', label: '50%' },
+    ],
+    tooltip: {},
+  },
+});
+
 /**
  * Charts follow the size of their container, not only `style.width`/`style.height`.
  * Drag the bottom-right corner of the box to resize it: the chart is sized with

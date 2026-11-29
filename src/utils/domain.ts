@@ -58,14 +58,29 @@ export type NiceScale = 'linear' | 'log';
  * When `v ± 1` rounds back to `v` (large finite values such as `1e16`),
  * linear padding uses `0.1 * |v|` so both ends stay distinct. Normal
  * values, `0`, and typical negatives still get `[v - 1, v + 1]`.
+ *
+ * If a padded end overflows to `±Infinity` (e.g. `±Number.MAX_VALUE`),
+ * that end stays at `v` (one-sided padding) so both bounds remain finite
+ * and `lo < hi`.
  */
 export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, number] => {
-  if (scale === 'log') return [v / 10, v * 10];
-  const lo = v - 1;
-  const hi = v + 1;
-  if (lo !== hi) return [lo, hi];
-  const pad = Math.abs(v) * 0.1;
-  return [v - pad, v + pad];
+  let rawLo: number;
+  let rawHi: number;
+  if (scale === 'log') {
+    rawLo = v / 10;
+    rawHi = v * 10;
+  } else {
+    const lo = v - 1;
+    const hi = v + 1;
+    if (lo !== hi) return [lo, hi];
+    const pad = Math.abs(v) * 0.1;
+    rawLo = v - pad;
+    rawHi = v + pad;
+  }
+  let lo = Number.isFinite(rawLo) ? rawLo : v;
+  let hi = Number.isFinite(rawHi) ? rawHi : v;
+  if (lo > hi) [lo, hi] = [hi, lo];
+  return [lo, hi];
 };
 
 /**

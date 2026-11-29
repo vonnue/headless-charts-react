@@ -70,6 +70,26 @@ describe('zeroSpread', () => {
     expect(nLo).toBe(-1e16 - Math.abs(-1e16) * 0.1);
     expect(nHi).toBe(-1e16 + Math.abs(-1e16) * 0.1);
   });
+
+  it('keeps both bounds finite at ±Number.MAX_VALUE (one-sided padding)', () => {
+    const assertFiniteSpan = ([lo, hi]: [number, number], v: number, inner: number) => {
+      expect(Number.isFinite(lo)).toBe(true);
+      expect(Number.isFinite(hi)).toBe(true);
+      expect(lo).toBeLessThan(hi);
+      expect([lo, hi]).toEqual(v < 0 ? [v, inner] : [inner, v]);
+    };
+    const pad = Number.MAX_VALUE * 0.1;
+    assertFiniteSpan(zeroSpread(Number.MAX_VALUE), Number.MAX_VALUE, Number.MAX_VALUE - pad);
+    assertFiniteSpan(zeroSpread(-Number.MAX_VALUE), -Number.MAX_VALUE, -Number.MAX_VALUE + pad);
+  });
+
+  it('uses one-sided log padding when v * 10 overflows', () => {
+    const [lo, hi] = zeroSpread(Number.MAX_VALUE, 'log');
+    expect(Number.isFinite(lo)).toBe(true);
+    expect(Number.isFinite(hi)).toBe(true);
+    expect(lo).toBeLessThan(hi);
+    expect([lo, hi]).toEqual([Number.MAX_VALUE / 10, Number.MAX_VALUE]);
+  });
 });
 
 describe('niceDomain', () => {
@@ -127,5 +147,27 @@ describe('niceDomain', () => {
     const [lo, hi] = niceDomain(1e16, 1e16);
     expect(lo).toBeLessThan(hi);
     expect([lo, hi]).toEqual(zeroSpread(1e16));
+  });
+
+  it('keeps both bounds finite for a flat extent or equal pins at ±Number.MAX_VALUE', () => {
+    const assertFiniteSpan = ([lo, hi]: [number, number], expected: [number, number]) => {
+      expect(Number.isFinite(lo)).toBe(true);
+      expect(Number.isFinite(hi)).toBe(true);
+      expect(lo).toBeLessThan(hi);
+      expect([lo, hi]).toEqual(expected);
+    };
+    assertFiniteSpan(niceDomain(Number.MAX_VALUE, Number.MAX_VALUE), zeroSpread(Number.MAX_VALUE));
+    assertFiniteSpan(
+      niceDomain(-Number.MAX_VALUE, -Number.MAX_VALUE),
+      zeroSpread(-Number.MAX_VALUE),
+    );
+    assertFiniteSpan(
+      niceDomain(1, 2, { start: Number.MAX_VALUE, end: Number.MAX_VALUE }),
+      zeroSpread(Number.MAX_VALUE),
+    );
+    assertFiniteSpan(
+      niceDomain(1, 2, { start: -Number.MAX_VALUE, end: -Number.MAX_VALUE }),
+      zeroSpread(-Number.MAX_VALUE),
+    );
   });
 });

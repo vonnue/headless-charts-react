@@ -1,0 +1,279 @@
+/**
+ * AreaChart fan-chart option (`bands`, #103).
+ *
+ * Nested bands sit under the central series line, innermost on top.
+ * Missing, non-finite, and inverted edges are skipped; an empty band
+ * is not drawn. The y-domain covers valid band bounds and respects
+ * pinned `y.start` / `y.end`. Catalog aliases resolve to AreaChart.
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+
+import { resolveChartRequest } from '@/catalog';
+import { tickPositions } from '@/test-utils/axisTicks';
+
+import AreaChart from '.';
+
+const layout = {
+  style: { width: '600px', height: '400px' },
+  margin: { top: 20, right: 20, bottom: 40, left: 40 },
+  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+};
+// 400px tall, margin top 20 / bottom 40, padding 0 → y range [360, 20].
+const BOTTOM = 360;
+const TOP = 20;
+
+const fanData = [
+  { year: 2020, median: 10, p05: 2, p95: 20, p25: 6, p75: 14 },
+  { year: 2021, median: 12, p05: 3, p95: 22, p25: 7, p75: 16 },
+  { year: 2022, median: 15, p05: 4, p95: 28, p25: 9, p75: 19 },
+];
+
+const twoBands = [
+  { low: 'p05', high: 'p95', className: 'text-blue-200', label: '90%' },
+  { low: 'p25', high: 'p75', className: 'text-blue-400', label: '50%' },
+];
+
+const yTicks = (container: HTMLElement) =>
+  tickPositions(container.querySelector('.axis--y'), 'vertical');
+
+describe('AreaChart fan chart (#103)', () => {
+  beforeEach(() => {
+    document.querySelectorAll('[id^="tooltip"]').forEach((el) => el.remove());
+  });
+
+  it('draws nested bands under the central line, innermost on top', () => {
+    const { container } = render(
+      <AreaChart
+        {...layout}
+        id="fan-nested"
+        data={fanData}
+        x={{ key: 'year' }}
+        y={[{ key: 'median', className: 'text-blue-800' }]}
+        bands={twoBands}
+      />
+    );
+
+    const svg = screen.getByTestId('fan-nested');
+    const bandPaths = svg.querySelectorAll('.bands path');
+    const seriesPath = svg.querySelector('.series .series-line');
+
+    expect(bandPaths).toHaveLength(2);
+    expect(bandPaths[0].getAttribute('data-label')).toBe('90%');
+    expect(bandPaths[1].getAttribute('data-label')).toBe('50%');
+    expect(bandPaths[0].classList.contains('text-blue-200')).toBe(true);
+    expect(bandPaths[1].classList.contains('text-blue-400')).toBe(true);
+    expect(seriesPath).toBeTruthy();
+    expect(seriesPath?.classList.contains('text-blue-800')).toBe(true);
+
+    // Later SVG siblings paint on top: outer, then inner, then the line.
+    expect(
+      bandPaths[0].compareDocumentPosition(bandPaths[1]) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      bandPaths[1].compareDocumentPosition(seriesPath!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    // Stacked-area groups are not used in fan mode.
+    expect(svg.querySelector('.area')).toBeNull();
+    // Paths should not contain NaN from missing edges.
+    [...bandPaths, seriesPath].forEach((path) => {
+      expect(path?.getAttribute('d') ?? '').not.toContain('NaN');
+    });
+    expect(container.querySelector('#fan-nested')).toBeTruthy();
+  });
+
+  it('draws a single band under the central line', () => {
+    render(
+      <AreaChart
+        {...layout}
+        id="fan-single"
+        data={fanData}
+        x={{ key: 'year' }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'p05', high: 'p95', label: '90%' }]}
+      />
+    );
+
+    const svg = screen.getByTestId('fan-single');
+    expect(svg.querySelectorAll('.bands path')).toHaveLength(1);
+    expect(svg.querySelectorAll('.series .series-line')).toHaveLength(1);
+    expect(svg.querySelector('.bands path')?.getAttribute('data-label')).toBe(
+      '90%'
+    );
+  });
+
+  it('skips missing, non-finite, and inverted edges, and omits an empty band', () => {
+    const sparse: Array<{
+      year: number;
+      median: number;
+      lo?: number;
+      hi?: number;
+      emptyLo?: number;
+      emptyHi?: number;
+      invLo: number;
+      invHi: number;
+    }> = [
+      { year: 2020, median: 10, lo: 5, hi: 15, invLo: 15, invHi: 5 },
+      { year: 2021, median: 12, lo: undefined, hi: 16, invLo: 17, invHi: 8 },
+      { year: 2022, median: 11, lo: 6, hi: Number.NaN, invLo: 14, invHi: 7 },
+      { year: 2023, median: 13, lo: 8, hi: 7, invLo: 12, invHi: 4 },
+      { year: 2024, median: 14, lo: 9, hi: 18, invLo: 20, invHi: 10 },
+    ];
+    // A hole in the array must not throw.
+    delete sparse[1].lo;
+    const data = [] as typeof sparse;
+    data[0] = sparse[0];
+    data[2] = sparse[1];
+    data[3] = sparse[2];
+    data[4] = sparse[3];
+    data[5] = sparse[4];
+
+    expect(() =>
+      render(
+        <AreaChart
+          {...layout}
+          id="fan-skipped"
+          data={data}
+          x={{ key: 'year' }}
+          y={[{ key: 'median' }]}
+          bands={[
+            { low: 'lo', high: 'hi', label: 'valid' },
+            { low: 'emptyLo', high: 'emptyHi', label: 'empty' },
+            { low: 'invLo', high: 'invHi', label: 'inverted' },
+          ]}
+        />
+      )
+    ).not.toThrow();
+
+    const svg = screen.getByTestId('fan-skipped');
+    const bandPaths = svg.querySelectorAll('.bands path');
+    // Only the first band has any valid points; empty and fully inverted are skipped.
+    expect(bandPaths).toHaveLength(1);
+    expect(bandPaths[0].getAttribute('data-label')).toBe('valid');
+
+    const d = bandPaths[0].getAttribute('d') ?? '';
+    expect(d).not.toContain('NaN');
+    // Valid points at 2020 and 2024 are separated by skipped rows, so d3
+    // starts a second subpath.
+    expect((d.match(/M/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('expands the y-domain to cover band bounds', () => {
+    const { container } = render(
+      <AreaChart
+        {...layout}
+        id="fan-domain"
+        data={[
+          { year: 2020, median: 10, lo: 0, hi: 40 },
+          { year: 2021, median: 20, lo: 5, hi: 35 },
+        ]}
+        x={{ key: 'year' }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+
+    const ticks = yTicks(container);
+    expect(ticks.get('0')).toBeCloseTo(BOTTOM, 2);
+    expect(ticks.get('40')).toBeCloseTo(TOP, 2);
+  });
+
+  it('respects pinned y.start and y.end on the central series', () => {
+    const { container } = render(
+      <AreaChart
+        {...layout}
+        id="fan-pinned"
+        data={[
+          { year: 2020, median: 10, lo: 0, hi: 40 },
+          { year: 2021, median: 20, lo: 5, hi: 35 },
+        ]}
+        x={{ key: 'year' }}
+        y={[{ key: 'median', start: 10, end: 30 }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+
+    const ticks = yTicks(container);
+    expect(ticks.get('10')).toBeCloseTo(BOTTOM, 2);
+    expect(ticks.get('30')).toBeCloseTo(TOP, 2);
+    // A pin narrows the domain; the unpinned band edge is no longer at the top.
+    expect(ticks.get('0')).toBeUndefined();
+    expect(ticks.get('40')).toBeUndefined();
+  });
+
+  it('does not call x.convert when both x bounds are pinned in fan mode', () => {
+    const convert = () => {
+      throw new Error('x.convert should not run when both x bounds are pinned');
+    };
+    expect(() =>
+      render(
+        <AreaChart
+          {...layout}
+          id="fan-x-pinned-convert"
+          data={fanData}
+          x={{ key: 'year', start: 2010, end: 2030, convert }}
+          y={[{ key: 'median' }]}
+          bands={twoBands}
+        />
+      )
+    ).not.toThrow();
+    expect(screen.getByTestId('fan-x-pinned-convert')).toBeTruthy();
+  });
+
+  it('includes band intervals in the default tooltip', () => {
+    render(
+      <AreaChart
+        {...layout}
+        id="fan-tooltip"
+        data={fanData}
+        x={{ key: 'year' }}
+        y={[{ key: 'median' }]}
+        bands={twoBands}
+        tooltip={{}}
+      />
+    );
+
+    fireEvent.mouseMove(document.querySelector('#fan-tooltip .fan-hover')!, {
+      clientX: 300,
+      clientY: 100,
+    });
+
+    const tip = document.getElementById('tooltip-fan-tooltip');
+    expect(tip?.innerHTML).toContain('median');
+    expect(tip?.innerHTML).toContain('90%');
+    expect(tip?.innerHTML).toContain('50%');
+  });
+
+  it('leaves stacked-area behaviour unchanged when bands is omitted or empty', () => {
+    const stackedArgs = {
+      ...layout,
+      data: fanData,
+      x: { key: 'year' },
+      y: [{ key: 'median' }, { key: 'p95' }],
+    };
+    const { rerender } = render(
+      <AreaChart {...stackedArgs} id="fan-omitted" />
+    );
+    const omitted = document.querySelector('#fan-omitted .area');
+    expect(omitted).toBeTruthy();
+    expect(document.querySelector('#fan-omitted .bands')).toBeNull();
+
+    rerender(<AreaChart {...stackedArgs} id="fan-omitted" bands={[]} />);
+    expect(document.querySelector('#fan-omitted .area')).toBeTruthy();
+    expect(document.querySelector('#fan-omitted .bands')).toBeNull();
+  });
+});
+
+describe('AreaChart fan-chart catalog routing (#103)', () => {
+  it.each(['fan chart', 'forecast bands', 'projection fan'] as const)(
+    "resolveChartRequest('%s') returns AreaChart with the Fan chart variant",
+    (name) => {
+      const resolved = resolveChartRequest(name);
+      expect(resolved?.chart.name).toBe('AreaChart');
+      expect(resolved?.variant?.name).toBe('Fan chart');
+    }
+  );
+});

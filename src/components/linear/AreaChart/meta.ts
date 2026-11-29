@@ -145,6 +145,33 @@ const meta: ChartMeta = {
     },
     {
       kind: 'chart-type',
+      name: 'Fan chart',
+      aliases: ['forecast bands', 'projection fan'],
+      summary:
+        'An area chart that shows a central forecast or median line with nested uncertainty bands around it.',
+      how: 'Set `bands` to an array of `{ low, high, className?, label? }`, outermost first. The central series in `y` is drawn as a line on top of the bands. Stacking is ignored.',
+      useWhen: [
+        'Showing a forecast, projection, or estimate with nested confidence or prediction intervals',
+        'A median or mean line needs context from uncertainty bands (e.g. 90% and 50%)',
+      ],
+      avoidWhen: [
+        'The bands are stacked parts of a total rather than intervals around a central series — use a plain stacked AreaChart',
+        'There is no uncertainty interval, only a single series — use LineChart',
+      ],
+      example: `<AreaChart
+  id="forecast-fan"
+  className="w-full h-64"
+  data={data}
+  x={{ key: 'year' }}
+  y={[{ key: 'median', className: 'text-blue-800' }]}
+  bands={[
+    { low: 'p05', high: 'p95', className: 'text-blue-200', label: '90%' },
+    { low: 'p25', high: 'p75', className: 'text-blue-400', label: '50%' },
+  ]}
+/>`,
+    },
+    {
+      kind: 'chart-type',
       name: 'Time-scaled area chart',
       aliases: ['time series area chart'],
       summary: 'An area chart whose x axis parses real dates rather than treating the key as a plain number.',

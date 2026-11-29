@@ -26,6 +26,7 @@ import PizzaChart from '@/components/gauges/PizzaChart/meta';
 import RadarChart from '@/components/gauges/RadarChart/meta';
 import RangePlot from '@/components/ranges/RangePlot/meta';
 import RingGauge from '@/components/gauges/RingGauge/meta';
+import BeeswarmChart from '@/components/distribution/BeeswarmChart/meta';
 import ScatterPlot from '@/components/distribution/ScatterPlot/meta';
 import SpeedometerChart from '@/components/gauges/SpeedometerChart/meta';
 import SparklineChart from '@/components/linear/SparklineChart/meta';
@@ -56,6 +57,7 @@ export const chartCatalog: ChartMeta[] = [
   SpineChart,
   TimeLineChart,
   // distribution
+  BeeswarmChart,
   ParallelCoordinatesChart,
   PieChart,
   ScatterPlot,

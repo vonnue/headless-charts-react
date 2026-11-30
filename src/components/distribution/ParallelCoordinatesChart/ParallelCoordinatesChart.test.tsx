@@ -585,6 +585,33 @@ describe('ParallelCoordinatesChart', () => {
     expect(document.body.innerHTML).not.toMatch(/NaN/);
   });
 
+  it('does not throw on a flat log axis at Number.MIN_VALUE, 1e-320, or Number.MAX_VALUE', () => {
+    for (const [id, v] of [
+      ['pc-log-min', Number.MIN_VALUE],
+      ['pc-log-1e-320', 1e-320],
+      ['pc-log-max', Number.MAX_VALUE],
+    ] as const) {
+      const { unmount } = render(
+        <ParallelCoordinatesChart
+          id={id}
+          data={[
+            { a: 1, b: v },
+            { a: 3, b: v },
+          ]}
+          dimensions={['a', { key: 'b', type: 'log' }]}
+          style={STYLE}
+        />
+      );
+      expect(q('pc-axis')).toHaveLength(2);
+      expect(q('pc-line')).toHaveLength(2);
+      const logAxis = q('pc-axis').find((el) => el.getAttribute('data-key') === 'b');
+      expect(logAxis).toBeTruthy();
+      expect(logAxis!.querySelectorAll('.tick').length).toBeGreaterThan(0);
+      expect(document.body.innerHTML).not.toMatch(/NaN/);
+      unmount();
+    }
+  });
+
   it('18: an unknown dimension key still renders an axis, treats all its values as missing, and warns once naming the key; duplicate keys: the first wins, with one warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { unmount } = render(

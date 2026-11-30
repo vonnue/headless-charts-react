@@ -11,6 +11,19 @@ import {
   zeroSpread,
 } from './domain';
 
+/** Smallest positive normal number (2^-1022). */
+const MIN_NORMAL = 2 ** -1022;
+
+const assertLogTicks = (domain: [number, number]) => {
+  const ticks = scaleLog().domain(domain).range([0, 100]).ticks();
+  expect(Array.isArray(ticks)).toBe(true);
+  expect(ticks.length).toBeGreaterThan(0);
+  ticks.forEach((t) => {
+    expect(Number.isFinite(t)).toBe(true);
+    expect(t).not.toBe(0);
+  });
+};
+
 describe('domain bound helpers', () => {
   it('isFiniteNumber accepts finite numbers only', () => {
     expect(isFiniteNumber(0)).toBe(true);
@@ -92,27 +105,38 @@ describe('zeroSpread', () => {
     expect([lo, hi]).toEqual([Number.MAX_VALUE / 10, Number.MAX_VALUE]);
   });
 
-  it('uses one-sided log padding when v / 10 underflows to 0', () => {
-    const assertOneSided = (v: number) => {
-      const [lo, hi] = zeroSpread(v, 'log');
-      expect(Number.isFinite(lo)).toBe(true);
-      expect(Number.isFinite(hi)).toBe(true);
-      expect(lo).toBeGreaterThan(0);
-      expect(hi).toBeGreaterThan(0);
-      expect(lo).toBeLessThan(hi);
-      expect([lo, hi]).toEqual([v, v * 10]);
+  it('uses one-sided log padding when v / 10 underflows to 0, then lifts to MIN_NORMAL', () => {
+    const assertLifted = (v: number) => {
+      const domain = zeroSpread(v, 'log');
+      expect(Number.isFinite(domain[0])).toBe(true);
+      expect(Number.isFinite(domain[1])).toBe(true);
+      expect(domain[0]).toBeGreaterThan(0);
+      expect(domain[1]).toBeGreaterThan(0);
+      expect(domain[0]).toBeLessThan(domain[1]);
+      expect(domain).toEqual([v, MIN_NORMAL]);
+      assertLogTicks(domain);
     };
-    assertOneSided(Number.MIN_VALUE);
-    assertOneSided(Number.MIN_VALUE * 2);
+    assertLifted(Number.MIN_VALUE);
+    assertLifted(Number.MIN_VALUE * 2);
   });
 
-  it('keeps two-sided log padding when v / 10 is still positive', () => {
-    const v = Number.MIN_VALUE * 10;
+  it('keeps two-sided log padding when the padded domain reaches 1e-308', () => {
+    const v = 1e-307;
     const [lo, hi] = zeroSpread(v, 'log');
     expect(lo).toBeGreaterThan(0);
     expect(hi).toBeGreaterThan(0);
     expect(lo).toBeLessThan(hi);
     expect([lo, hi]).toEqual([v / 10, v * 10]);
+    assertLogTicks([lo, hi]);
+  });
+
+  it('lifts an all-subnormal two-sided log pad (e.g. 1e-320) so ticks do not throw', () => {
+    const domain = zeroSpread(1e-320, 'log');
+    expect(domain[0]).toBe(1e-321);
+    expect(domain[1]).toBe(MIN_NORMAL);
+    expect(domain[0]).toBeLessThan(1e-320);
+    expect(domain[1]).toBeGreaterThan(1e-320);
+    assertLogTicks(domain);
   });
 
   it('pads a negative log value and stays finite and non-zero at negative extremes', () => {
@@ -124,7 +148,8 @@ describe('zeroSpread', () => {
     expect(minLo).not.toBe(0);
     expect(minHi).not.toBe(0);
     expect(minLo).toBeLessThan(minHi);
-    expect([minLo, minHi]).toEqual([-Number.MIN_VALUE * 10, -Number.MIN_VALUE]);
+    expect([minLo, minHi]).toEqual([-MIN_NORMAL, -Number.MIN_VALUE]);
+    assertLogTicks([minLo, minHi]);
 
     const [maxLo, maxHi] = zeroSpread(-Number.MAX_VALUE, 'log');
     expect(Number.isFinite(maxLo)).toBe(true);
@@ -246,6 +271,7 @@ describe('niceDomain', () => {
       expect(Number.isFinite(a)).toBe(true);
       expect(Number.isFinite(b)).toBe(true);
       expect(a).not.toBe(b);
+      assertLogTicks(domain);
     };
 
     // .nice() would otherwise expand the upper end to Infinity.
@@ -254,9 +280,14 @@ describe('niceDomain', () => {
     assertUsable(Number.MAX_VALUE / 10, Number.MAX_VALUE, [1e307, Number.MAX_VALUE]);
     // Nearby span that .nice() can complete without overflowing stays niced.
     assertUsable(1e307, 1e308, [1e307, 1e308]);
-    // .nice() would otherwise expand the lower end to 0.
-    assertUsable(Number.MIN_VALUE, Number.MIN_VALUE * 10, [Number.MIN_VALUE, 1e-322]);
+    // .nice() would otherwise expand the lower end to 0; an all-subnormal
+    // result is then lifted to MIN_NORMAL so ticks() does not throw.
+    assertUsable(Number.MIN_VALUE, Number.MIN_VALUE * 10, [Number.MIN_VALUE, MIN_NORMAL]);
+    // Already reaches a finite power of 10, so it is not lifted.
     assertUsable(Number.MIN_VALUE, 1e-300, [Number.MIN_VALUE, 1e-300]);
+    const flatTiny = niceDomain(1e-320, 1e-320, { scale: 'log' });
+    expect(flatTiny).toEqual(zeroSpread(1e-320, 'log'));
+    assertLogTicks(flatTiny);
   });
 
   it('nices and pads strictly-negative log domains, including numeric extremes', () => {

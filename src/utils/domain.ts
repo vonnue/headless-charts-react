@@ -55,6 +55,30 @@ export type NiceScale = 'linear' | 'log';
 const isUsableBound = (n: number, scale: NiceScale): boolean =>
   Number.isFinite(n) && (scale !== 'log' || n !== 0);
 
+/** Smallest positive normal number (2^-1022). */
+const MIN_NORMAL = 2 ** -1022;
+
+/**
+ * Smallest finite power of 10. A log domain wholly below this (all-subnormal)
+ * makes d3-scale's tick generator overflow (`RangeError: Invalid array length`):
+ * decade ticks use `1e${-i}` which is `Infinity` for `-i > 308`, the fallback
+ * linear `ticks()` then does `new Array(Infinity)`.
+ */
+const MIN_LOG_TICK = 1e-308;
+
+/**
+ * If both ends of a same-sign log domain are below {@link MIN_LOG_TICK},
+ * extend the larger-magnitude end to {@link MIN_NORMAL} so D3 can emit ticks,
+ * while keeping the data end in the domain.
+ */
+const sanitizeLogDomain = (lo: number, hi: number): [number, number] => {
+  if (!((lo > 0 && hi > 0) || (lo < 0 && hi < 0))) return [lo, hi];
+  if (Math.max(Math.abs(lo), Math.abs(hi)) >= MIN_LOG_TICK) return [lo, hi];
+  const lifted = (lo < 0 ? -1 : 1) * MIN_NORMAL;
+  if (lo <= hi) return lo > 0 ? [lo, lifted] : [lifted, hi];
+  return lo > 0 ? [lifted, hi] : [lo, lifted];
+};
+
 /**
  * Domain around a single value `v`, so an axis is never zero-width:
  * linear `[v - 1, v + 1]`, log `[v / 10, v * 10]`.
@@ -68,6 +92,10 @@ const isUsableBound = (n: number, scale: NiceScale): boolean =>
  * (`Number.MIN_VALUE / 10` underflowing to `0`) — that end stays at
  * `v` (one-sided padding) so both bounds remain finite, `lo < hi`,
  * and a log domain stays non-zero.
+ *
+ * An all-subnormal log domain (e.g. flat `Number.MIN_VALUE` or `1e-320`)
+ * is then extended to reach {@link MIN_NORMAL} so `scaleLog().ticks()`
+ * does not throw.
  */
 export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, number] => {
   let rawLo: number;
@@ -86,7 +114,7 @@ export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, num
   let lo = isUsableBound(rawLo, scale) ? rawLo : v;
   let hi = isUsableBound(rawHi, scale) ? rawHi : v;
   if (lo > hi) [lo, hi] = [hi, lo];
-  return [lo, hi];
+  return scale === 'log' ? sanitizeLogDomain(lo, hi) : [lo, hi];
 };
 
 /**
@@ -98,6 +126,8 @@ export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, num
  *    at numeric extremes), that end falls back to the input extent.
  * 2. Finite `start` / `end` pins replace that end ({@link resolveBound}).
  * 3. If the pins leave `lo === hi`, the result gets {@link zeroSpread} too.
+ * 4. An all-subnormal log domain is extended to reach {@link MIN_NORMAL}
+ *    so `scaleLog().ticks()` does not throw.
  *
  * Callers still decide what to do with conflicting pins (`start > end`); an
  * inverted result is returned as is.
@@ -123,5 +153,6 @@ export const niceDomain = (
   }
   const dLo = resolveBound(start, niced[0]);
   const dHi = resolveBound(end, niced[1]);
-  return dLo === dHi ? zeroSpread(dLo, scale) : [dLo, dHi];
+  const result: [number, number] = dLo === dHi ? zeroSpread(dLo, scale) : [dLo, dHi];
+  return scale === 'log' ? sanitizeLogDomain(result[0], result[1]) : result;
 };

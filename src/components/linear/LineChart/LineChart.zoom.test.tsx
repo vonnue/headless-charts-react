@@ -1,7 +1,9 @@
 /**
- * LineChart zoom isolation (#128): two zoomable charts on one document must
- * not remove each other's series, symbols, or reference lines when one is
- * drawn or zoomed.
+ * LineChart zoom behaviour:
+ * - #128: two zoomable charts on one document must not remove each other's
+ *   series, symbols, or reference lines when one is drawn or zoomed.
+ * - #134: repeated zoom redraws reuse per-series groups and do not leave
+ *   stale .y-line-labels behind.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
@@ -85,5 +87,43 @@ describe('LineChart zoom isolation (#128)', () => {
     const afterB = marks('line-zoom-b');
     expect(afterB).toStrictEqual(beforeB);
     expect(seriesPaths('line-zoom-b')).not.toStrictEqual(pathsA);
+  });
+});
+
+describe('LineChart zoom series join (#134)', () => {
+  beforeEach(() => {
+    document.querySelectorAll('[id^="tooltip"]').forEach((el) => el.remove());
+  });
+
+  it('repeated zoom redraws keep one series group and do not accumulate labels', () => {
+    render(
+      <LineChart
+        id='line-zoom-join'
+        data={data}
+        x={{ key: 'year' }}
+        y={[{ key: 'revenue', symbol: 'circle', label: { show: true } }]}
+        zooming={ZOOM}
+        style={STYLE}
+      />
+    );
+
+    const counts = () => {
+      const svg = document.getElementById('line-zoom-join');
+      return {
+        groups: svg?.querySelectorAll('.group').length ?? 0,
+        labels: svg?.querySelectorAll('.y-line-labels').length ?? 0,
+        series: svg?.querySelectorAll('.left-series').length ?? 0,
+        symbols: svg?.querySelectorAll('.left-circles').length ?? 0,
+      };
+    };
+
+    const before = counts();
+    expect(before).toStrictEqual({ groups: 1, labels: 1, series: 1, symbols: 4 });
+
+    wheelZoom('line-zoom-join');
+    wheelZoom('line-zoom-join');
+    wheelZoom('line-zoom-join');
+
+    expect(counts()).toStrictEqual(before);
   });
 });

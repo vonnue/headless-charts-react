@@ -1,3 +1,4 @@
+import { scaleLog } from 'd3-scale';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -90,6 +91,29 @@ describe('zeroSpread', () => {
     expect(lo).toBeLessThan(hi);
     expect([lo, hi]).toEqual([Number.MAX_VALUE / 10, Number.MAX_VALUE]);
   });
+
+  it('uses one-sided log padding when v / 10 underflows to 0', () => {
+    const assertOneSided = (v: number) => {
+      const [lo, hi] = zeroSpread(v, 'log');
+      expect(Number.isFinite(lo)).toBe(true);
+      expect(Number.isFinite(hi)).toBe(true);
+      expect(lo).toBeGreaterThan(0);
+      expect(hi).toBeGreaterThan(0);
+      expect(lo).toBeLessThan(hi);
+      expect([lo, hi]).toEqual([v, v * 10]);
+    };
+    assertOneSided(Number.MIN_VALUE);
+    assertOneSided(Number.MIN_VALUE * 2);
+  });
+
+  it('keeps two-sided log padding when v / 10 is still positive', () => {
+    const v = Number.MIN_VALUE * 10;
+    const [lo, hi] = zeroSpread(v, 'log');
+    expect(lo).toBeGreaterThan(0);
+    expect(hi).toBeGreaterThan(0);
+    expect(lo).toBeLessThan(hi);
+    expect([lo, hi]).toEqual([v / 10, v * 10]);
+  });
 });
 
 describe('niceDomain', () => {
@@ -169,5 +193,49 @@ describe('niceDomain', () => {
       niceDomain(1, 2, { start: -Number.MAX_VALUE, end: -Number.MAX_VALUE }),
       zeroSpread(-Number.MAX_VALUE),
     );
+  });
+
+  it('keeps log bounds finite and positive for a flat extent or equal pins at Number.MIN_VALUE', () => {
+    const expected = zeroSpread(Number.MIN_VALUE, 'log');
+    const assertMatch = (actual: [number, number]) => {
+      expect(Number.isFinite(actual[0])).toBe(true);
+      expect(Number.isFinite(actual[1])).toBe(true);
+      expect(actual[0]).toBeGreaterThan(0);
+      expect(actual[1]).toBeGreaterThan(0);
+      expect(actual[0]).toBeLessThan(actual[1]);
+      expect(actual).toEqual(expected);
+    };
+    assertMatch(niceDomain(Number.MIN_VALUE, Number.MIN_VALUE, { scale: 'log' }));
+    assertMatch(
+      niceDomain(1, 2, { start: Number.MIN_VALUE, end: Number.MIN_VALUE, scale: 'log' }),
+    );
+  });
+
+  it('keeps a niced log domain finite, positive, and distinct at numeric extremes', () => {
+    const assertUsable = (lo: number, hi: number, expected: [number, number]) => {
+      const domain = niceDomain(lo, hi, { scale: 'log' });
+      expect(Number.isFinite(domain[0])).toBe(true);
+      expect(Number.isFinite(domain[1])).toBe(true);
+      expect(domain[0]).toBeGreaterThan(0);
+      expect(domain[1]).toBeGreaterThan(0);
+      expect(domain[0]).toBeLessThan(domain[1]);
+      expect(domain).toEqual(expected);
+      const y = scaleLog().domain(domain).range([0, 100]);
+      const a = y(lo);
+      const b = y(hi);
+      expect(Number.isFinite(a)).toBe(true);
+      expect(Number.isFinite(b)).toBe(true);
+      expect(a).not.toBe(b);
+    };
+
+    // .nice() would otherwise expand the upper end to Infinity.
+    assertUsable(1e308, Number.MAX_VALUE, [1e308, Number.MAX_VALUE]);
+    assertUsable(1e307, Number.MAX_VALUE, [1e307, Number.MAX_VALUE]);
+    assertUsable(Number.MAX_VALUE / 10, Number.MAX_VALUE, [1e307, Number.MAX_VALUE]);
+    // Nearby span that .nice() can complete without overflowing stays niced.
+    assertUsable(1e307, 1e308, [1e307, 1e308]);
+    // .nice() would otherwise expand the lower end to 0.
+    assertUsable(Number.MIN_VALUE, Number.MIN_VALUE * 10, [Number.MIN_VALUE, 1e-322]);
+    assertUsable(Number.MIN_VALUE, 1e-300, [Number.MIN_VALUE, 1e-300]);
   });
 });

@@ -129,22 +129,26 @@ export function binData(
     });
   }
 
-  // Count occurrences per (xLabel, yLabel) pair
-  const countMap = new Map<string, number>();
+  // Count occurrences per (xLabel, yLabel) pair. Nested maps keep cells
+  // distinct when a label itself contains the former "__" separator.
+  const countMap = new Map<string, Map<string, number>>();
   for (let i = 0; i < data.length; i++) {
     const xLabel = xAssignments[i];
     const yLabel = yAssignments[i];
     if (xLabel === undefined || yLabel === undefined) continue;
-    const key = `${xLabel}__${yLabel}`;
-    countMap.set(key, (countMap.get(key) ?? 0) + 1);
+    let yCounts = countMap.get(xLabel);
+    if (!yCounts) {
+      yCounts = new Map();
+      countMap.set(xLabel, yCounts);
+    }
+    yCounts.set(yLabel, (yCounts.get(yLabel) ?? 0) + 1);
   }
 
   // Build output rows
   const binnedData: Record<string, any>[] = [];
   yLabels.forEach((yLabel) => {
     xLabels.forEach((xLabel) => {
-      const key = `${xLabel}__${yLabel}`;
-      const count = countMap.get(key);
+      const count = countMap.get(xLabel)?.get(yLabel);
       if (count != null && count > 0) {
         binnedData.push({
           [xConfig.key]: xLabel,

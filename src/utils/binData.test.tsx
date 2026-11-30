@@ -141,6 +141,27 @@ describe('binData', () => {
     expect(totalCount).toBe(2);
     expect(result.binnedData.map((r) => r.count).sort()).toEqual([1, 1]);
   });
+
+  it('keeps cells distinct when labels contain "__"', () => {
+    // ('A__B', 'C') and ('A', 'B__C') used to share the composite key
+    // "A__B__C" and collapse to count 2.
+    const result = binData(
+      [
+        { x: 'A__B', y: 'C' },
+        { x: 'A', y: 'B__C' },
+      ],
+      { key: 'x' },
+      { key: 'y' },
+    );
+
+    expect(result.binnedData).toHaveLength(2);
+    expect(result.binnedData).toEqual(
+      expect.arrayContaining([
+        { x: 'A__B', y: 'C', count: 1 },
+        { x: 'A', y: 'B__C', count: 1 },
+      ]),
+    );
+  });
 });
 
 describe('bin1D', () => {

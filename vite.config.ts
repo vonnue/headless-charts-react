@@ -99,7 +99,14 @@ export default defineConfig({
       entry: 'src/index.tsx',
       name: '@headless-charts/react',
       formats: ['es', 'cjs'],
-      fileName: (format) => `index.${format}.js`,
+      // CJS must use a real .cjs extension: package.json has "type": "module",
+      // so Node would treat a .cjs.js file as ESM and `require()` would fail.
+      // ESM keeps the existing `index.es.js` / `index2.es.js` pattern.
+      // With preserveModules, Vite applies fileName to every entry via
+      // entryFileNames; Rollup deconflicts collisions as index2.cjs, etc.
+      // chunkFileNames is left to Vite's lib default, which already uses
+      // `.cjs` for the CJS format when the package type is "module".
+      fileName: (format) => (format === 'cjs' ? 'index.cjs' : `index.${format}.js`),
     },
     minify: true,
     rollupOptions: {

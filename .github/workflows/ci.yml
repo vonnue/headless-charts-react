@@ -35,6 +35,7 @@ jobs:
       - run: yarn test:unit
       - run: yarn docs:check
       - run: yarn vite build
+      - run: yarn test:exports
 
   storybook:
     runs-on: ubuntu-latest

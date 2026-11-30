@@ -123,6 +123,24 @@ describe('binData', () => {
     expect(result.binnedData.length).toBe(1);
     expect(result.binnedData[0].count).toBe(1);
   });
+
+  it('skips unassignable rows instead of counting them in the last bin', () => {
+    const data = [
+      { x: 1, y: 10 },
+      { x: 3, y: 10 },
+      { x: undefined, y: 10 },
+    ];
+
+    const result = binData(
+      data,
+      { key: 'x', bin: { count: 2, thresholds: [2] } },
+      { key: 'y' },
+    );
+
+    const totalCount = result.binnedData.reduce((sum, r) => sum + r.count, 0);
+    expect(totalCount).toBe(2);
+    expect(result.binnedData.map((r) => r.count).sort()).toEqual([1, 1]);
+  });
 });
 
 describe('bin1D', () => {
@@ -178,6 +196,28 @@ describe('bin1D', () => {
 
     const totalCount = result.reduce((sum, r) => sum + r.count, 0);
     expect(totalCount).toBe(data.length);
+  });
+
+  it('leaves unassignable values unassigned instead of dropping them in the last bin', () => {
+    // Number(undefined) is NaN, which matches no bin edge. Domain from
+    // extent is [1, 3]; thresholds: [2] yields bins [1, 2) and [2, 3].
+    const result = bin1D(
+      [{ v: 1 }, { v: 3 }, { v: undefined }],
+      { key: 'v', bin: { count: 2, thresholds: [2] } },
+    );
+
+    expect(result.map((r) => r.count)).toEqual([1, 1]);
+  });
+
+  it('still assigns null and empty string as 0', () => {
+    // Number(null) === 0 and Number('') === 0. Domain is [-1, 1];
+    // thresholds: [0] yields bins [-1, 0) and [0, 1].
+    const result = bin1D(
+      [{ v: -1 }, { v: 1 }, { v: null }, { v: '' }],
+      { key: 'v', bin: { count: 2, thresholds: [0] } },
+    );
+
+    expect(result.map((r) => r.count)).toEqual([1, 3]);
   });
 });
 
@@ -241,5 +281,22 @@ describe('binDataStats', () => {
 
     const totalCount = result.reduce((sum, r) => sum + r.count, 0);
     expect(totalCount).toBe(data.length);
+  });
+
+  it('skips unassignable rows instead of counting them in the last bin', () => {
+    const result = binDataStats(
+      [
+        { age: 1, salary: 10 },
+        { age: 3, salary: 30 },
+        { age: undefined, salary: 999 },
+      ],
+      { key: 'age', bin: { count: 2, thresholds: [2] } },
+      'salary',
+    );
+
+    const totalCount = result.reduce((sum, r) => sum + r.count, 0);
+    expect(totalCount).toBe(2);
+    expect(result.map((r) => r.count)).toEqual([1, 1]);
+    expect(result.some((r) => r.max === 999 || r.min === 999)).toBe(false);
   });
 });

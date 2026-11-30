@@ -30,7 +30,7 @@ const defaultLabelFormat = (low: number, high: number) => `${low}–${high}`;
 export function binAxis(
   data: any[],
   axisConfig: AxisConfig,
-): { labels: string[]; assignments: string[] } {
+): { labels: string[]; assignments: (string | undefined)[] } {
   const binConfig = axisConfig.bin!;
   const values = data.map((d) => Number(deepValue(d, axisConfig.key)));
 
@@ -59,7 +59,9 @@ export function binAxis(
   const labels = binEdges.map((e) => e.label);
 
   const assignments = values.map((v) => {
-    // Find the bin this value belongs to
+    // Find the bin this value belongs to. Values that match no edge
+    // (NaN from undefined, non-finite, or outside every range) stay
+    // unassigned instead of falling through to the last bin.
     for (let i = 0; i < binEdges.length; i++) {
       const { x0, x1, label } = binEdges[i];
       // Last bin is inclusive on both ends
@@ -69,8 +71,7 @@ export function binAxis(
         if (v >= x0 && v < x1) return label;
       }
     }
-    // Fallback: assign to last bin
-    return binEdges[binEdges.length - 1].label;
+    return undefined;
   });
 
   return { labels, assignments };
@@ -89,18 +90,19 @@ export function binData(
   const yBinned = yConfig.bin != null;
 
   // Get assignments for each axis
-  let xAssignments: string[];
+  let xAssignments: (string | undefined)[];
   let xLabels: string[];
   if (xBinned) {
     const result = binAxis(data, xConfig);
     xAssignments = result.assignments;
     xLabels = result.labels;
   } else {
-    xAssignments = data.map((d) => String(deepValue(d, xConfig.key)));
+    const raw = data.map((d) => String(deepValue(d, xConfig.key)));
+    xAssignments = raw;
     // Preserve unique order
     const seen = new Set<string>();
     xLabels = [];
-    xAssignments.forEach((v) => {
+    raw.forEach((v) => {
       if (!seen.has(v)) {
         seen.add(v);
         xLabels.push(v);
@@ -108,17 +110,18 @@ export function binData(
     });
   }
 
-  let yAssignments: string[];
+  let yAssignments: (string | undefined)[];
   let yLabels: string[];
   if (yBinned) {
     const result = binAxis(data, yConfig);
     yAssignments = result.assignments;
     yLabels = result.labels;
   } else {
-    yAssignments = data.map((d) => String(deepValue(d, yConfig.key)));
+    const raw = data.map((d) => String(deepValue(d, yConfig.key)));
+    yAssignments = raw;
     const seen = new Set<string>();
     yLabels = [];
-    yAssignments.forEach((v) => {
+    raw.forEach((v) => {
       if (!seen.has(v)) {
         seen.add(v);
         yLabels.push(v);
@@ -129,7 +132,10 @@ export function binData(
   // Count occurrences per (xLabel, yLabel) pair
   const countMap = new Map<string, number>();
   for (let i = 0; i < data.length; i++) {
-    const key = `${xAssignments[i]}__${yAssignments[i]}`;
+    const xLabel = xAssignments[i];
+    const yLabel = yAssignments[i];
+    if (xLabel === undefined || yLabel === undefined) continue;
+    const key = `${xLabel}__${yLabel}`;
     countMap.set(key, (countMap.get(key) ?? 0) + 1);
   }
 
@@ -171,6 +177,7 @@ export function bin1D(
 
   for (let i = 0; i < data.length; i++) {
     const label = assignments[i];
+    if (label === undefined) continue;
     const value = valueKey ? Number(deepValue(data[i], valueKey)) || 0 : 1;
     groups.get(label)!.push(value);
   }
@@ -206,6 +213,7 @@ export function binDataStats(
 
   for (let i = 0; i < data.length; i++) {
     const label = assignments[i];
+    if (label === undefined) continue;
     const value = Number(deepValue(data[i], valueKey));
     if (!isNaN(value)) {
       groups.get(label)!.push(value);

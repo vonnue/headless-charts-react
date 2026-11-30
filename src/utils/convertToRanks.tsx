@@ -39,7 +39,7 @@ const convertToRanks = (
     );
 
     // @ts-ignore
-    const entries = y.map((t, i) => [t.key, ranks[i] + 1]);
+    const entries = iterable.map(([key], i) => [key, ranks[i] + 1]);
     const newObj = Object.fromEntries(entries);
 
     return {

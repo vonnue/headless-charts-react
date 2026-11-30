@@ -210,6 +210,123 @@ describe('convertToRanks', () => {
       },
     ]);
   });
+
+  it('assigns ranks by series key when a middle series is absent', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 10, c: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 2, c: 1 }]);
+  });
+
+  it('assigns ranks by series key when the first series is absent', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', b: 10, c: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', b: 2, c: 1 }]);
+  });
+
+  it('assigns ranks by series key when the last series is absent', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 10, b: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 2, b: 1 }]);
+  });
+
+  it('assigns ranks by series key when a middle series is absent in ascending order', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 10, c: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' },
+      true
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 1, c: 2 }]);
+  });
+
+  it('treats an explicitly undefined series the same as a missing key', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 10, b: undefined, c: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 2, c: 1 }]);
+  });
+
+  it('leaves no ranks when every series is absent', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row' }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row' }]);
+  });
+
+  it('assigns rank 1 when only one series is present', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', b: 10 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', b: 1 }]);
+  });
+
+  it('ranks 0 as a present value when a neighbour is absent', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 0, c: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 2, c: 1 }]);
+  });
+
+  it('ranks remaining series correctly when a tied pair is split by an absent series', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 10, c: 10, d: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 2, c: 2, d: 1 }]);
+  });
+
+  it('keeps null and NaN in the rank list while still omitting undefined', () => {
+    const ranked = convertToRanks(
+      [{ name: 'row', a: 10, b: null, c: NaN, e: 20 }],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }, { key: 'e' }],
+      { key: 'name' }
+    );
+
+    expect(ranked).toEqual([{ name: 'row', a: 2, b: NaN, c: NaN, e: 1 }]);
+  });
+
+  it('ranks each row independently when different series are absent', () => {
+    const ranked = convertToRanks(
+      [
+        { year: '2011', a: 10, c: 20 },
+        { year: '2012', a: 30, b: 10 },
+      ],
+      [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+      { key: 'year' }
+    );
+
+    expect(ranked).toEqual([
+      { year: '2011', a: 2, c: 1 },
+      { year: '2012', a: 1, b: 2 },
+    ]);
+  });
 });
 
 describe('deepValue', () => {

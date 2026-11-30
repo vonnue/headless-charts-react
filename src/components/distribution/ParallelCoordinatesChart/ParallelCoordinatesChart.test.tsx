@@ -585,10 +585,11 @@ describe('ParallelCoordinatesChart', () => {
     expect(document.body.innerHTML).not.toMatch(/NaN/);
   });
 
-  it('does not throw on a flat log axis at Number.MIN_VALUE, 1e-320, or Number.MAX_VALUE', () => {
+  it('does not throw on a flat log axis at Number.MIN_VALUE, 1e-320, 1e-314, or Number.MAX_VALUE', () => {
     for (const [id, v] of [
       ['pc-log-min', Number.MIN_VALUE],
       ['pc-log-1e-320', 1e-320],
+      ['pc-log-1e-314', 1e-314],
       ['pc-log-max', Number.MAX_VALUE],
     ] as const) {
       const { unmount } = render(

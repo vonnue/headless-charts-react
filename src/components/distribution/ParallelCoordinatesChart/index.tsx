@@ -13,7 +13,8 @@ import useTooltip from '@/hooks/useTooltip';
 import useChartSize from '@/hooks/useChartSize';
 import { ChartProps, TooltipConfig } from '@/types';
 import { chartClassName } from '@/utils';
-import { isFiniteNumber, niceDomain, resolveBound, zeroSpread } from '@/utils/domain';
+import { isFiniteNumber, resolveBound } from '@/utils/domain';
+import { numericAxisDomain } from './numericAxisDomain';
 import { warnOnceInDev } from '@/utils/devEnvironment';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { resolveDrawing } from '@/utils/drawing';
@@ -466,24 +467,14 @@ const ParallelCoordinatesChart = <TData = any,>({ // eslint-disable-line @typesc
       const present = nums.filter((v): v is number => v !== null);
       const make = () => (isLog ? scaleLog() : scaleLinear());
       const scaleType = isLog ? 'log' : 'linear';
-      let domain: [number, number];
-      let empty = false;
-      if (present.length === 0) {
-        if (start !== undefined && end !== undefined)
-          domain = start === end ? zeroSpread(start, scaleType) : [start, end];
-        else {
-          empty = true;
-          domain = isLog ? [1, 10] : [0, 1];
-        }
-      } else {
-        const lo = Math.min(...present);
-        const hi = Math.max(...present);
-        domain = niceDomain(lo, hi, { start, end, scale: scaleType });
-        if (domain[0] > domain[1]) {
-          // A single pin beyond the data's other end: fall back to the data.
-          warn(`pins:${key}`, `dimension "${key}" has a pin beyond the data extent; the pin is ignored.`);
-          domain = niceDomain(lo, hi, { scale: scaleType });
-        }
+      const { domain, empty, pinIgnored } = numericAxisDomain(present, {
+        start,
+        end,
+        scale: scaleType,
+      });
+      if (pinIgnored) {
+        // A single pin beyond the data's other end: fall back to the data.
+        warn(`pins:${key}`, `dimension "${key}" has a pin beyond the data extent; the pin is ignored.`);
       }
 
       // Out of a pinned domain → missing (clamping would draw a false value).

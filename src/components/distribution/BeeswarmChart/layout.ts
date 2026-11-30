@@ -87,8 +87,16 @@ export const collectObservations = <TRow,>(
  * Deterministic beeswarm dodge: place each point, in ascending `valuePx`
  * order (input index for ties), at the offset from the group centre that is
  * closest to 0 and keeps centre-to-centre distance ≥ `2 * radius + gap`
- * from already-placed points in the same group. Offsets are then clamped
- * to `[-maxDodge, maxDodge]` so marks stay inside the category band.
+ * from already-placed points in the same group.
+ *
+ * Placement itself is unconstrained. Afterwards, each cluster of points
+ * that interact along the value axis (adjacent centres closer than
+ * `minDist`) is recentred so it sits inside `[-maxDodge, maxDodge]`,
+ * when the cluster's extent fits in the band. Already in-band clusters
+ * are left alone, so unconstrained packing is unchanged. That way two
+ * dots that can sit at the band edges are not collapsed onto each
+ * other by a late clamp. Only when a cluster is taller than the band
+ * are offsets then clamped, which may allow overlap.
  *
  * Returns one dodge offset per input index (not in sorted order). There is
  * no jitter and no simulation; the same inputs always produce the same
@@ -118,7 +126,7 @@ export const packBeeswarm = (
       return d !== 0 ? d : a - b;
     });
 
-  const placed: { x: number; y: number }[] = [];
+  const placed: { i: number; x: number; y: number }[] = [];
   let windowStart = 0;
 
   const intersects = (x: number, y: number): boolean => {
@@ -159,11 +167,52 @@ export const packBeeswarm = (
       if (!Number.isFinite(y)) y = 0;
     }
 
-    if (y > cap) y = cap;
-    else if (y < -cap) y = -cap;
-
+    // Keep the unconstrained offset for now; in-band fitting happens
+    // per cluster below, so two dots that still fit are not clamped
+    // onto each other.
     dodge[i] = y;
-    placed.push({ x, y });
+    placed.push({ i, x, y });
+  }
+
+  if (Number.isFinite(cap) && placed.length > 0) {
+    const idx = placed
+      .map((_, k) => k)
+      .sort((a, b) => placed[a].x - placed[b].x);
+
+    const fitCluster = (from: number, to: number) => {
+      let yMin = Infinity;
+      let yMax = -Infinity;
+      for (let t = from; t < to; t++) {
+        const y = placed[idx[t]].y;
+        if (y < yMin) yMin = y;
+        if (y > yMax) yMax = y;
+      }
+      // Already in-band: keep the unconstrained packing (first dot
+      // stays on the centre line). Otherwise centre the cluster; if
+      // it is still taller than the band, clamp and allow overlap.
+      const s =
+        yMin >= -cap - eps && yMax <= cap + eps
+          ? 0
+          : -(yMin + yMax) / 2;
+      for (let t = from; t < to; t++) {
+        let y = placed[idx[t]].y + s;
+        if (y > cap) y = cap;
+        else if (y < -cap) y = -cap;
+        dodge[placed[idx[t]].i] = y;
+      }
+    };
+
+    let start = 0;
+    for (let t = 1; t <= idx.length; t++) {
+      const split =
+        t === idx.length ||
+        minDist2 - eps <=
+          (placed[idx[t]].x - placed[idx[t - 1]].x) ** 2;
+      if (split) {
+        fitCluster(start, t);
+        start = t;
+      }
+    }
   }
 
   return dodge;

@@ -128,6 +128,31 @@ describe('packBeeswarm', () => {
     expect(Math.max(...capped.map(Math.abs))).toBeLessThanOrEqual(6 + eps);
   });
 
+  it('shifts a two-dot cluster to the band edges instead of clamping them into overlap', () => {
+    // r=4, gap=1 → minDist 9. Centres in [-5, 5] can hold both dots
+    // at ±4.5; placing the first at 0 and then clamping the second
+    // to +5 would leave them only 5 px apart.
+    const dodge = packBeeswarm([0, 0], r, gap, 5);
+    expect(dodge[0]).toBeCloseTo(-4.5, 6);
+    expect(dodge[1]).toBeCloseTo(4.5, 6);
+    expect(Math.abs(dodge[1] - dodge[0])).toBeCloseTo(minDist, 6);
+    expect(Math.max(...dodge.map(Math.abs))).toBeLessThanOrEqual(5 + eps);
+  });
+
+  it('falls back to clamping when three equal dots cannot fit in the band', () => {
+    const dodge = packBeeswarm([0, 0, 0], r, gap, 5);
+    expect(dodge[0]).toBeCloseTo(0, 6);
+    expect(dodge[1]).toBeCloseTo(5, 6);
+    expect(dodge[2]).toBeCloseTo(-5, 6);
+    expect(Math.max(...dodge.map(Math.abs))).toBeLessThanOrEqual(5 + eps);
+    // The two edge dots still clear each other; each overlaps the
+    // centre because the band is only 10 px wide and three dots need 18.
+    expect(Math.abs(dodge[1] - dodge[2])).toBeGreaterThanOrEqual(minDist - eps);
+  });
+
+  // packBeeswarm is orientation-agnostic: the chart applies the same
+  // offsets across the band in both vertical and horizontal layouts.
+
   it('falls back to the default radius/gap for invalid inputs and never returns NaN', () => {
     const dodge = packBeeswarm([1, 1, 1], Number.NaN, -4, 50);
     expect(dodge.every((y) => Number.isFinite(y))).toBe(true);

@@ -491,8 +491,8 @@ const LineChart = <TData = any,>({
     const drawLeftSeries = () => {
       zooming &&
         (function () {
-          selectAll('.left-series').remove();
-          selectAll('.left-circles').remove();
+          svg.selectAll('.left-series').remove();
+          svg.selectAll('.left-circles').remove();
         })();
 
       // Draw left axis values
@@ -590,8 +590,8 @@ const LineChart = <TData = any,>({
     const drawRightSeries = () => {
       zooming &&
         (function () {
-          selectAll('.right-series').remove();
-          selectAll('.right-circles').remove();
+          svg.selectAll('.right-series').remove();
+          svg.selectAll('.right-circles').remove();
         })();
       allRightY.map((column) => {
         const columnCurve =
@@ -682,7 +682,7 @@ const LineChart = <TData = any,>({
     };
 
     const drawReferenceLines = () => {
-      zooming && selectAll('.reference-line').remove();
+      zooming && svg.selectAll('.reference-line').remove();
       referenceLines.map((object) => {
         object.x &&
           //@ts-ignore
@@ -761,7 +761,7 @@ const LineChart = <TData = any,>({
     }
 
     function onMouseLeave() {
-      selectAll('.axis-point-line').remove();
+      svg.selectAll('.axis-point-line').remove();
 
       tooltip && tooltipDiv.style('opacity', '0').style('-1000px');
     }
@@ -815,7 +815,7 @@ const LineChart = <TData = any,>({
     }
 
     function onMouseMove(event: MouseEvent) {
-      selectAll('.axis-point-line').remove();
+      svg.selectAll('.axis-point-line').remove();
       // @ts-ignore
       const [cX] = pointer(event, this);
 

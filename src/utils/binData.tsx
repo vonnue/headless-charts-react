@@ -33,6 +33,9 @@ export function binAxis(
 ): { labels: string[]; assignments: (string | undefined)[] } {
   const binConfig = axisConfig.bin!;
   const values = data.map((d) => Number(deepValue(d, axisConfig.key)));
+  // Infinity / -Infinity / NaN must not enter domain or threshold math.
+  // null and '' still coerce to 0 and remain assignable.
+  const finiteValues = values.filter(Number.isFinite);
 
   const generator = d3bin<number, number>().value((d) => d);
 
@@ -42,10 +45,12 @@ export function binAxis(
     generator.thresholds(binConfig.count);
   }
 
-  const [domainMin, domainMax] = extent(values) as [number, number];
-  generator.domain([domainMin, domainMax]);
+  if (finiteValues.length > 0) {
+    const [domainMin, domainMax] = extent(finiteValues) as [number, number];
+    generator.domain([domainMin, domainMax]);
+  }
 
-  const bins = generator(values);
+  const bins = generator(finiteValues);
 
   const labelFn = binConfig.labelFormat ?? defaultLabelFormat;
 
@@ -59,9 +64,10 @@ export function binAxis(
   const labels = binEdges.map((e) => e.label);
 
   const assignments = values.map((v) => {
-    // Find the bin this value belongs to. Values that match no edge
-    // (NaN from undefined, non-finite, or outside every range) stay
-    // unassigned instead of falling through to the last bin.
+    // Find the bin this value belongs to. Non-finite values and those
+    // that match no edge stay unassigned instead of falling through
+    // to the last bin.
+    if (!Number.isFinite(v)) return undefined;
     for (let i = 0; i < binEdges.length; i++) {
       const { x0, x1, label } = binEdges[i];
       // Last bin is inclusive on both ends

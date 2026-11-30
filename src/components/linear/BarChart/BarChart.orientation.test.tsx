@@ -657,6 +657,28 @@ describe('BarChart orientation (#78, grouped)', () => {
   });
 });
 
+describe('histogram non-finite values', () => {
+  it('does not stretch the domain or add a bar for Infinity', () => {
+    render(
+      <BarChart
+        id='b-inf'
+        style={style}
+        margin={margin}
+        padding={padding}
+        data={[{ score: 1 }, { score: 3 }, { score: Infinity }]}
+        x={{ key: 'score', bin: { count: 2, thresholds: [2] } }}
+        y={[{ key: 'count' }]}
+      />,
+    );
+    expect(marks('b-inf').length).toBe(2);
+    const labels = Array.from(
+      svgOf('b-inf').querySelectorAll('[data-testid="x-axis"] .tick text'),
+    ).map((n) => n.textContent);
+    expect(labels.some((l) => l?.includes('Infinity'))).toBe(false);
+    expect(labels).toEqual(expect.arrayContaining(['1–2', '2–3']));
+  });
+});
+
 describe('all-missing values', () => {
   const nullRows = [
     { name: 'a', v: null },

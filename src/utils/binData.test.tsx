@@ -162,6 +162,22 @@ describe('binData', () => {
       ]),
     );
   });
+
+  it('excludes Infinity from a binned axis domain', () => {
+    const result = binData(
+      [
+        { x: 1, y: 'a' },
+        { x: 3, y: 'a' },
+        { x: Infinity, y: 'a' },
+      ],
+      { key: 'x', bin: { count: 2, thresholds: [2] } },
+      { key: 'y' },
+    );
+
+    expect(result.xValues).toEqual(['1–2', '2–3']);
+    const totalCount = result.binnedData.reduce((sum, r) => sum + r.count, 0);
+    expect(totalCount).toBe(2);
+  });
 });
 
 describe('bin1D', () => {
@@ -239,6 +255,27 @@ describe('bin1D', () => {
     );
 
     expect(result.map((r) => r.count)).toEqual([1, 3]);
+  });
+
+  it('excludes Infinity from the domain and does not count it', () => {
+    // Infinity used to stretch the last edge to 2–Infinity and get counted.
+    const result = bin1D(
+      [{ v: 1 }, { v: 3 }, { v: Infinity }],
+      { key: 'v', bin: { count: 2, thresholds: [2] } },
+    );
+
+    expect(result.map((r) => r.label)).toEqual(['1–2', '2–3']);
+    expect(result.map((r) => r.count)).toEqual([1, 1]);
+  });
+
+  it('excludes -Infinity from the domain and does not count it', () => {
+    const result = bin1D(
+      [{ v: 1 }, { v: 3 }, { v: -Infinity }],
+      { key: 'v', bin: { count: 2, thresholds: [2] } },
+    );
+
+    expect(result.map((r) => r.label)).toEqual(['1–2', '2–3']);
+    expect(result.map((r) => r.count)).toEqual([1, 1]);
   });
 });
 

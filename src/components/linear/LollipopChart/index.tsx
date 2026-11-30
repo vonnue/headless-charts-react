@@ -51,6 +51,7 @@ import {
   useTimeAxisWarnings,
 } from '@/utils/timeScale';
 import { resolveDrawing } from '@/utils/drawing';
+import { tooltipRows } from '@/utils/tooltipRows';
 
 export type LollipopShape =
   | 'circle'
@@ -277,9 +278,9 @@ export const LollipopRenderer = <TData,>(
       if (isTime) {
         const date = toDateTime(d);
         const category = date ? formatDate(date) : String(d[categoryKey] ?? '');
-        return `${category}: ${value}`;
+        return tooltipRows([[category, value]]);
       }
-      return `${d[categoryKey]}: ${value}`;
+      return tooltipRows([[`${d[categoryKey]}`, value]]);
     },
   });
 

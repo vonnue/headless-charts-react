@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { Axis } from 'd3-axis';
 import { chartClassName } from '@/utils';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { GaugeProps } from '@/types';
 import { max } from 'd3-array';
 import { twMerge } from 'tailwind-merge';
@@ -102,7 +103,7 @@ const SpeedometerChart = <TData = any,>({
   const { onMouseOver, onMouseMove, onMouseLeave } = useTooltip({
     id,
     tooltip,
-    defaultHtml: () => `Value: ${dataValue}`,
+    defaultHtml: () => `Value: ${escapeHtml(`${dataValue}`)}`,
   });
 
   // Redraws when the svg's rendered size changes, including container-driven

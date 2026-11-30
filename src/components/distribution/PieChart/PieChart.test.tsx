@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import { select } from 'd3-selection';
 
@@ -271,5 +271,37 @@ describe('PieChart redraw lifecycle (#12)', () => {
     const g = document.querySelector('#pie-same-style g');
     rerender(<PieChart {...defaultArgs} id='pie-same-style' style={{ width: '400px' }} />);
     expect(document.querySelector('#pie-same-style g')).toBe(g);
+  });
+});
+
+describe('PieChart default tooltip HTML escaping', () => {
+  beforeEach(() => {
+    document.querySelectorAll('[id^="tooltip"]').forEach((el) => el.remove());
+  });
+
+  it('escapes markup in the slice name and value', () => {
+    render(
+      <PieChart
+        id='pie-esc'
+        data={[
+          { name: '<b>x</b>', Y2022: 10 },
+          { name: 'ok', Y2022: 5 },
+        ]}
+        nameKey='name'
+        valueKey='Y2022'
+        sort={false}
+        tooltip={{}}
+        style={{ width: '400px', height: '200px' }}
+      />
+    );
+    const slice = document.querySelector('#pie-esc path');
+    if (!slice) throw new Error('no slice');
+    fireEvent.mouseEnter(slice);
+
+    const el = document.getElementById('tooltip-pie-esc');
+    expect(el).toBeTruthy();
+    expect(el?.querySelector('b')).toBeNull();
+    expect(el?.textContent).toBe('<b>x</b> = 10');
+    expect(el?.innerHTML).toBe('&lt;b&gt;x&lt;/b&gt; = 10');
   });
 });

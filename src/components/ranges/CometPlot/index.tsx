@@ -24,6 +24,7 @@ import {
 } from '@/types';
 import { useCallback, useEffect, useRef } from 'react';
 import { chartClassName } from '@/utils';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { resolveBound } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
@@ -121,7 +122,8 @@ const RangePlot = <TData = any,>({
   const { onMouseLeave, onMouseMove, onMouseOver } = useTooltip({
     id,
     tooltip,
-    defaultHtml: (d: any) => `${d[y.key]}: ${d[x.fromKey]} to ${d[x.toKey]}`,
+    defaultHtml: (d: any) =>
+      `${escapeHtml(`${d[y.key]}`)}: ${escapeHtml(`${d[x.fromKey]}`)} to ${escapeHtml(`${d[x.toKey]}`)}`,
   });
   const { drawAxis } = useAxis();
   // Redraws when the svg's rendered size changes, including container-driven

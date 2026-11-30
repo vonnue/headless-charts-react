@@ -9,6 +9,7 @@ import { ChartProps, TooltipConfig } from '@/types';
 import { deepValue } from '@/utils';
 import { chartClassName } from '@/utils';
 import { resolveDrawing } from '@/utils/drawing';
+import { tooltipRows } from '@/utils/tooltipRows';
 import { interpolate } from 'd3-interpolate';
 import { min } from 'd3-array';
 import { twMerge } from 'tailwind-merge';
@@ -189,7 +190,8 @@ const PieChart = <TData = any,>({
   const { onMouseOver, onMouseMove, onMouseLeave } = useTooltip({
     id,
     tooltip,
-    defaultHtml: (d: any) => `${d.data[nameKey]} = ${d.value}`,
+    defaultHtml: (d: any) =>
+      tooltipRows([[`${d.data[nameKey]}`, d.value]], { sep: ' = ' }),
   });
 
   // The hook handlers are new each render but read the latest config, so the

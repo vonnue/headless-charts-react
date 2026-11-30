@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { escapeHtml } from './escapeHtml';
 import { tooltipRows } from './tooltipRows';
 
 describe('tooltipRows', () => {
@@ -12,7 +13,7 @@ describe('tooltipRows', () => {
     ).toBe('name: Apples<br/>value: 42');
   });
 
-  it('emits a bare string row as-is (label-only or preformatted)', () => {
+  it('emits a bare string row as a label-only line', () => {
     expect(tooltipRows(['Alpha', ['0', 1]])).toBe('Alpha<br/>0: 1');
     expect(tooltipRows(['Root › A', '40', ['of parent', '100%']])).toBe(
       'Root › A<br/>40<br/>of parent: 100%'
@@ -136,17 +137,12 @@ describe('tooltipRows byte-identical chart patterns', () => {
     expect(next()).toBe(literal());
   });
 
-  it("Candlestick: date, OHLC with &nbsp;, and a change line", () => {
+  it('Candlestick: date, OHLC with real NBSP, and a change line', () => {
+    const ohlc = 'O 1\u00A0 H 2\u00A0 L 0\u00A0 C 1.5';
     const previous =
-      `2025-01-06<br/>` +
-      `O 1&nbsp; H 2&nbsp; L 0&nbsp; C 1.5<br/>` +
-      `chg +0.5 (+50%)`;
+      `2025-01-06<br/>` + ohlc + `<br/>` + `chg +0.5 (+50%)`;
     expect(
-      tooltipRows([
-        '2025-01-06',
-        'O 1&nbsp; H 2&nbsp; L 0&nbsp; C 1.5',
-        'chg +0.5 (+50%)',
-      ])
+      tooltipRows(['2025-01-06', ohlc, 'chg +0.5 (+50%)'])
     ).toBe(previous);
   });
 
@@ -182,6 +178,8 @@ describe('tooltipRows byte-identical chart patterns', () => {
     ${size?.key ? `${size.key} ${d[size.key as 'size']}<br/>` : ''}
     ${shape?.key ? `${shape.key} ${d[shape.key as 'shape']}<br/>` : ''}`;
 
+    const optionalRow = (key: string | undefined, value: unknown) =>
+      key ? `${escapeHtml(key)} ${escapeHtml(`${value}`)}<br/>` : '';
     const next = (
       color?: { key: string },
       size?: { key: string },
@@ -195,14 +193,11 @@ describe('tooltipRows byte-identical chart patterns', () => {
         { sep: ' ' }
       ) +
       '<br/>\n    ' +
-      tooltipRows(
-        [
-          color?.key ? `${color.key} ${d[color.key as 'color']}<br/>` : '',
-          size?.key ? `${size.key} ${d[size.key as 'size']}<br/>` : '',
-          shape?.key ? `${shape.key} ${d[shape.key as 'shape']}<br/>` : '',
-        ],
-        { join: '\n    ' }
-      );
+      [
+        optionalRow(color?.key, color?.key ? d[color.key as 'color'] : undefined),
+        optionalRow(size?.key, size?.key ? d[size.key as 'size'] : undefined),
+        optionalRow(shape?.key, shape?.key ? d[shape.key as 'shape'] : undefined),
+      ].join('\n    ');
 
     expect(next()).toBe(previous());
     expect(next({ key: 'color' })).toBe(previous({ key: 'color' }));
@@ -211,5 +206,50 @@ describe('tooltipRows byte-identical chart patterns', () => {
     );
     // Lock the empty-optional whitespace so a later skip of '' would fail.
     expect(next()).toBe('x 1<br/>y 2<br/>\n    \n    \n    ');
+  });
+});
+
+describe('tooltipRows HTML escaping', () => {
+  const markup = {
+    bold: '<b>x</b>',
+    img: '<img src=x onerror=1>',
+    amp: 'a & b',
+    quotes: `he said "hi" & 'bye'`,
+  };
+
+  it('escapes markup in bare string rows and leaves the <br/> joiner as HTML', () => {
+    expect(tooltipRows([markup.bold, markup.amp])).toBe(
+      '&lt;b&gt;x&lt;/b&gt;<br/>a &amp; b'
+    );
+    expect(tooltipRows([markup.img])).toBe('&lt;img src=x onerror=1&gt;');
+    expect(tooltipRows([markup.quotes])).toBe(
+      'he said &quot;hi&quot; &amp; &#39;bye&#39;'
+    );
+  });
+
+  it('escapes markup in pair labels and values, including after fmt', () => {
+    expect(
+      tooltipRows([
+        [markup.bold, markup.amp],
+        [markup.img, markup.quotes],
+      ])
+    ).toBe(
+      '&lt;b&gt;x&lt;/b&gt;: a &amp; b<br/>&lt;img src=x onerror=1&gt;: he said &quot;hi&quot; &amp; &#39;bye&#39;'
+    );
+    expect(tooltipRows([['n', 'a&b']], (v) => String(v).toUpperCase())).toBe(
+      'n: A&amp;B'
+    );
+  });
+
+  it('does not escape a custom join that includes <br/>, or sep', () => {
+    expect(
+      tooltipRows(
+        [
+          ['a', '1'],
+          ['b', '2'],
+        ],
+        { join: ' <br/> ', sep: ' = ' }
+      )
+    ).toBe('a = 1 <br/> b = 2');
   });
 });

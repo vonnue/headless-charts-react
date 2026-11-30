@@ -706,6 +706,48 @@ describe('ParallelCoordinatesChart', () => {
     expect(document.getElementById('tooltip-pc20')!.innerHTML).toBe('custom:1');
   });
 
+  it('20b: default tooltip escapes markup in the label and values without double-escaping, and tooltip.html still emits real HTML', () => {
+    const data = [
+      { name: '<b>x</b>', x: 1, y: 'a & b' },
+      { name: 'ok', x: 2, y: 'fine' },
+    ];
+    const { rerender } = render(
+      <ParallelCoordinatesChart
+        id='pc20b'
+        data={data}
+        label={{ key: 'name' }}
+        dimensions={['x', { key: 'y', type: 'point' as const }]}
+        tooltip={{}}
+        style={STYLE}
+      />
+    );
+    fireEvent.mouseEnter(q('pc-isolated-hit')[0] ?? q('pc-line-hit')[0]);
+    const el = document.getElementById('tooltip-pc20b')!;
+    expect(el.querySelector('b')).toBeNull();
+    expect(el.textContent).toContain('<b>x</b>');
+    expect(el.textContent).toContain('a & b');
+    expect(el.innerHTML).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(el.innerHTML).toContain('a &amp; b');
+    expect(el.innerHTML).not.toContain('&amp;lt;');
+    expect(el.innerHTML).not.toContain('&amp;amp;');
+    fireEvent.mouseLeave(q('pc-isolated-hit')[0] ?? q('pc-line-hit')[0]);
+
+    rerender(
+      <ParallelCoordinatesChart
+        id='pc20b'
+        data={data}
+        label={{ key: 'name' }}
+        dimensions={['x', { key: 'y', type: 'point' as const }]}
+        tooltip={{ html: (d) => `<strong>${d.index}</strong>` }}
+        style={STYLE}
+      />
+    );
+    fireEvent.mouseEnter(q('pc-line-hit')[0] ?? q('pc-isolated-hit')[0]);
+    const htmlEl = document.getElementById('tooltip-pc20b')!;
+    expect(htmlEl.innerHTML).toBe('<strong>0</strong>');
+    expect(htmlEl.querySelector('strong')?.textContent).toBe('0');
+  });
+
   it('21: hovering the 8px pc-line-hit (including 3px off the painted line) shows that record\'s tooltip; an isolated circle is hoverable through its r=6 hit; painted marks have no listeners, and the handler fires once', () => {
     const html = vi.fn<(d: PCDatum<(typeof rows)[number]>) => string>(
       (d) => `hit:${d.index}`

@@ -142,7 +142,8 @@ const makeDefaultHtml =
     const pct = d.changePct === null ? 'n/a' : safe(pctFormat, d.changePct);
     return tooltipRows([
       formatDate(d.date),
-      `O ${f(d.open)}&nbsp; H ${f(d.high)}&nbsp; L ${f(d.low)}&nbsp; C ${f(d.close)}`,
+      // Real NBSP so tooltipRows' HTML escaping does not turn `&nbsp;` into `&amp;nbsp;`.
+      `O ${f(d.open)}\u00A0 H ${f(d.high)}\u00A0 L ${f(d.low)}\u00A0 C ${f(d.close)}`,
       `chg ${sign}${f(d.change)} (${pct})`,
     ]);
   };

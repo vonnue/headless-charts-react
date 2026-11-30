@@ -3,7 +3,8 @@
  * - #128: two zoomable charts on one document must not remove each other's
  *   series, symbols, or reference lines when one is drawn or zoomed.
  * - #134: repeated zoom redraws reuse per-series groups and do not leave
- *   stale .y-line-labels behind.
+ *   stale .y-line-labels behind. With drawing.duration, a reused path must
+ *   also drop the draw-animation stroke-dasharray so zoom cannot clip the line.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
@@ -19,6 +20,9 @@ const data = [
 
 const STYLE = { width: '600px', height: '400px' };
 const ZOOM = { enabled: true };
+
+type WithLength = { getTotalLength?: () => number };
+const svgProto = SVGElement.prototype as unknown as WithLength;
 
 const marks = (id: string) => {
   const svg = document.getElementById(id);
@@ -125,5 +129,43 @@ describe('LineChart zoom series join (#134)', () => {
     wheelZoom('line-zoom-join');
 
     expect(counts()).toStrictEqual(before);
+  });
+
+  it('clears stroke-dasharray on reused series paths after zoom', () => {
+    const original = svgProto.getTotalLength;
+    svgProto.getTotalLength = () => 100;
+    try {
+      render(
+        <LineChart
+          id='line-zoom-dash'
+          data={data}
+          x={{ key: 'year' }}
+          y={[
+            { key: 'revenue' },
+            { key: 'profit', axis: { location: 'right' as const } },
+          ]}
+          drawing={{ duration: 300 }}
+          zooming={ZOOM}
+          style={STYLE}
+        />
+      );
+
+      const left = document.querySelector('#line-zoom-dash .left-series');
+      const right = document.querySelector('#line-zoom-dash .right-series');
+      expect(left?.getAttribute('stroke-dasharray')).toBeTruthy();
+      expect(right?.getAttribute('stroke-dasharray')).toBeTruthy();
+
+      wheelZoom('line-zoom-dash');
+
+      expect(document.querySelector('#line-zoom-dash .left-series')).toBe(left);
+      expect(document.querySelector('#line-zoom-dash .right-series')).toBe(right);
+      expect(left?.getAttribute('stroke-dasharray')).toBeNull();
+      expect(left?.getAttribute('stroke-dashoffset')).toBeNull();
+      expect(right?.getAttribute('stroke-dasharray')).toBeNull();
+      expect(right?.getAttribute('stroke-dashoffset')).toBeNull();
+    } finally {
+      if (original) svgProto.getTotalLength = original;
+      else delete svgProto.getTotalLength;
+    }
   });
 });

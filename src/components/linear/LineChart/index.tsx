@@ -554,7 +554,17 @@ const LineChart = <TData = any,>({
               .transition()
               .ease(easeLinear)
               .duration(duration)
-              .attr('stroke-dasharray', `${l},${l}`);
+              .attr('stroke-dasharray', `${l},${l}`)
+              .on('end', () => {
+                seriesPath
+                  .attr('stroke-dasharray', null)
+                  .attr('stroke-dashoffset', null);
+              });
+          } else if (!isNewPath) {
+            seriesPath
+              .interrupt()
+              .attr('stroke-dasharray', null)
+              .attr('stroke-dashoffset', null);
           }
 
           const leftMarker =
@@ -657,7 +667,17 @@ const LineChart = <TData = any,>({
               .attr('stroke-dasharray', `0,${l}`)
               .transition()
               .duration(duration)
-              .attr('stroke-dasharray', `${l},${l}`);
+              .attr('stroke-dasharray', `${l},${l}`)
+              .on('end', () => {
+                seriesPath
+                  .attr('stroke-dasharray', null)
+                  .attr('stroke-dashoffset', null);
+              });
+          } else if (!isNewPath) {
+            seriesPath
+              .interrupt()
+              .attr('stroke-dasharray', null)
+              .attr('stroke-dashoffset', null);
           }
 
           const rightMarker =

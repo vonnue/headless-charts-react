@@ -178,6 +178,30 @@ describe('binData', () => {
     const totalCount = result.binnedData.reduce((sum, r) => sum + r.count, 0);
     expect(totalCount).toBe(2);
   });
+
+  it('returns no bins when every binned value is non-finite', () => {
+    const inf = binData(
+      [
+        { x: Infinity, y: 'a' },
+        { x: -Infinity, y: 'b' },
+      ],
+      { key: 'x', bin: { count: 2 } },
+      { key: 'y' },
+    );
+    expect(inf.xValues).toEqual([]);
+    expect(inf.binnedData).toEqual([]);
+
+    const nan = binData(
+      [
+        { x: NaN, y: 'a' },
+        { x: undefined, y: 'b' },
+      ],
+      { key: 'x', bin: { count: 2 } },
+      { key: 'y' },
+    );
+    expect(nan.xValues).toEqual([]);
+    expect(nan.binnedData).toEqual([]);
+  });
 });
 
 describe('bin1D', () => {
@@ -276,6 +300,24 @@ describe('bin1D', () => {
 
     expect(result.map((r) => r.label)).toEqual(['1–2', '2–3']);
     expect(result.map((r) => r.count)).toEqual([1, 1]);
+  });
+
+  it('returns no bins when every value is non-finite', () => {
+    // d3.bin()([]) with no domain used to emit a 0-count
+    // "undefined–undefined" bin for all-Infinity or all-NaN input.
+    expect(
+      bin1D(
+        [{ v: Infinity }, { v: -Infinity }],
+        { key: 'v', bin: { count: 2 } },
+      ),
+    ).toEqual([]);
+
+    expect(
+      bin1D(
+        [{ v: NaN }, { v: undefined }, { v: 'x' }],
+        { key: 'v', bin: { count: 2 } },
+      ),
+    ).toEqual([]);
   });
 });
 

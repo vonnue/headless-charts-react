@@ -36,6 +36,11 @@ export function binAxis(
   // Infinity / -Infinity / NaN must not enter domain or threshold math.
   // null and '' still coerce to 0 and remain assignable.
   const finiteValues = values.filter(Number.isFinite);
+  if (finiteValues.length === 0) {
+    // d3.bin()([]) with no domain yields one bin whose x0/x1 are
+    // undefined, which would be labeled "undefined–undefined".
+    return { labels: [], assignments: values.map(() => undefined) };
+  }
 
   const generator = d3bin<number, number>().value((d) => d);
 
@@ -45,10 +50,8 @@ export function binAxis(
     generator.thresholds(binConfig.count);
   }
 
-  if (finiteValues.length > 0) {
-    const [domainMin, domainMax] = extent(finiteValues) as [number, number];
-    generator.domain([domainMin, domainMax]);
-  }
+  const [domainMin, domainMax] = extent(finiteValues) as [number, number];
+  generator.domain([domainMin, domainMax]);
 
   const bins = generator(finiteValues);
 

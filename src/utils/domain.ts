@@ -51,9 +51,9 @@ export const clampToDomain = (
 /** Axis scale type for {@link niceDomain}. */
 export type NiceScale = 'linear' | 'log';
 
-/** Finite, and strictly positive on a log scale (0 is not a valid log bound). */
+/** Finite, and non-zero on a log scale (0 is not a valid log bound). */
 const isUsableBound = (n: number, scale: NiceScale): boolean =>
-  Number.isFinite(n) && (scale !== 'log' || n > 0);
+  Number.isFinite(n) && (scale !== 'log' || n !== 0);
 
 /**
  * Domain around a single value `v`, so an axis is never zero-width:
@@ -64,10 +64,10 @@ const isUsableBound = (n: number, scale: NiceScale): boolean =>
  * values, `0`, and typical negatives still get `[v - 1, v + 1]`.
  *
  * If a padded end is unusable — not finite (e.g. `±Number.MAX_VALUE`
- * overflowing to `±Infinity`) or, on a log scale, not positive
+ * overflowing to `±Infinity`) or, on a log scale, zero
  * (`Number.MIN_VALUE / 10` underflowing to `0`) — that end stays at
  * `v` (one-sided padding) so both bounds remain finite, `lo < hi`,
- * and a log domain stays positive.
+ * and a log domain stays non-zero.
  */
 export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, number] => {
   let rawLo: number;
@@ -93,9 +93,9 @@ export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, num
  * The "nice the data extent, then pin" domain.
  *
  * 1. `lo === hi` -> {@link zeroSpread}; otherwise the extent is niced on a
- *    linear or log scale. If a niced end is unusable (not finite, or not
- *    positive on a log scale — e.g. `scaleLog().nice()` yielding `Infinity`
- *    or `0` at numeric extremes), that end falls back to the input extent.
+ *    linear or log scale. If a niced end is unusable (not finite, or zero
+ *    on a log scale — e.g. `scaleLog().nice()` yielding `Infinity` or `0`
+ *    at numeric extremes), that end falls back to the input extent.
  * 2. Finite `start` / `end` pins replace that end ({@link resolveBound}).
  * 3. If the pins leave `lo === hi`, the result gets {@link zeroSpread} too.
  *

@@ -114,6 +114,26 @@ describe('zeroSpread', () => {
     expect(lo).toBeLessThan(hi);
     expect([lo, hi]).toEqual([v / 10, v * 10]);
   });
+
+  it('pads a negative log value and stays finite and non-zero at negative extremes', () => {
+    expect(zeroSpread(-10, 'log')).toEqual([-100, -1]);
+
+    const [minLo, minHi] = zeroSpread(-Number.MIN_VALUE, 'log');
+    expect(Number.isFinite(minLo)).toBe(true);
+    expect(Number.isFinite(minHi)).toBe(true);
+    expect(minLo).not.toBe(0);
+    expect(minHi).not.toBe(0);
+    expect(minLo).toBeLessThan(minHi);
+    expect([minLo, minHi]).toEqual([-Number.MIN_VALUE * 10, -Number.MIN_VALUE]);
+
+    const [maxLo, maxHi] = zeroSpread(-Number.MAX_VALUE, 'log');
+    expect(Number.isFinite(maxLo)).toBe(true);
+    expect(Number.isFinite(maxHi)).toBe(true);
+    expect(maxLo).not.toBe(0);
+    expect(maxHi).not.toBe(0);
+    expect(maxLo).toBeLessThan(maxHi);
+    expect([maxLo, maxHi]).toEqual([-Number.MAX_VALUE, -Number.MAX_VALUE / 10]);
+  });
 });
 
 describe('niceDomain', () => {
@@ -237,5 +257,32 @@ describe('niceDomain', () => {
     // .nice() would otherwise expand the lower end to 0.
     assertUsable(Number.MIN_VALUE, Number.MIN_VALUE * 10, [Number.MIN_VALUE, 1e-322]);
     assertUsable(Number.MIN_VALUE, 1e-300, [Number.MIN_VALUE, 1e-300]);
+  });
+
+  it('nices and pads strictly-negative log domains, including numeric extremes', () => {
+    expect(niceDomain(-10, -10, { scale: 'log' })).toEqual([-100, -1]);
+    expect(niceDomain(-80, -2, { scale: 'log' })).toEqual([-100, -1]);
+
+    const flatMin = niceDomain(-Number.MIN_VALUE, -Number.MIN_VALUE, { scale: 'log' });
+    expect(flatMin).toEqual(zeroSpread(-Number.MIN_VALUE, 'log'));
+    expect(Number.isFinite(flatMin[0])).toBe(true);
+    expect(Number.isFinite(flatMin[1])).toBe(true);
+    expect(flatMin[0]).not.toBe(0);
+    expect(flatMin[1]).not.toBe(0);
+    expect(flatMin[0]).toBeLessThan(flatMin[1]);
+
+    const domain = niceDomain(-Number.MAX_VALUE, -1e308, { scale: 'log' });
+    expect(Number.isFinite(domain[0])).toBe(true);
+    expect(Number.isFinite(domain[1])).toBe(true);
+    expect(domain[0]).not.toBe(0);
+    expect(domain[1]).not.toBe(0);
+    expect(domain[0]).toBeLessThan(domain[1]);
+    expect(domain).toEqual([-Number.MAX_VALUE, -1e308]);
+    const y = scaleLog().domain(domain).range([0, 100]);
+    const a = y(-Number.MAX_VALUE);
+    const b = y(-1e308);
+    expect(Number.isFinite(a)).toBe(true);
+    expect(Number.isFinite(b)).toBe(true);
+    expect(a).not.toBe(b);
   });
 });

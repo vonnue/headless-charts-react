@@ -349,6 +349,19 @@ const AreaChart = <TData = any,>({
 
     const toDateTime = (d: any): Date => parseDate(d[x.key]) as Date;
 
+    // Valid x for drawing and hover: a readable date on a time axis, or a
+    // finite number otherwise. Invalid / malformed values break the segment
+    // and are left out of the hover index, so paths stay finite and
+    // bisector never calls getTime() on null.
+    const isValidX = (d: TData | undefined): d is TData => {
+      if (d == null) return false;
+      if (x.scalingFunction === 'time') {
+        const date = parseDate((d as Record<string, unknown>)[x.key]);
+        return date instanceof Date && Number.isFinite(date.getTime());
+      }
+      return isFiniteNumber((d as Record<string, unknown>)[x.key]);
+    };
+
     const xFn =
       x.scalingFunction === 'time' ? createTimeScale(x) : scaleLinear();
 
@@ -421,7 +434,7 @@ const AreaChart = <TData = any,>({
       const row = d as Record<string, unknown>;
       const lo = finiteValue(row[band.low]);
       const hi = finiteValue(row[band.high]);
-      return lo !== undefined && hi !== undefined && lo <= hi;
+      return isValidX(d) && lo !== undefined && hi !== undefined && lo <= hi;
     };
 
     const yRange = [
@@ -514,24 +527,27 @@ const AreaChart = <TData = any,>({
       .filter(Boolean)
       .join(', ');
 
-    // Draw Y-axis using shared utility
-    drawAxis({
-      g,
-      scale: yFn,
-      config: {
-        key: y[0].key,
-        axis: {
-          location: 'left',
-          ticks: y[0].axis?.ticks || 5,
+    // Draw Y-axis using shared utility. y={[]} is legal; skip the axis
+    // rather than reading y[0].
+    if (y.length > 0) {
+      drawAxis({
+        g,
+        scale: yFn,
+        config: {
+          key: y[0].key,
+          axis: {
+            location: 'left',
+            ticks: y[0].axis?.ticks || 5,
+          },
         },
-      },
-      dimensions: { width, height },
-      margin,
-      padding,
-      orientation: 'vertical',
-      labelText: yLabels || undefined,
-      className: 'axis--y axis',
-    });
+        dimensions: { width, height },
+        margin,
+        padding,
+        orientation: 'vertical',
+        labelText: yLabels || undefined,
+        className: 'axis--y axis',
+      });
+    }
 
     const xPos = (d: TData) =>
       x.scalingFunction === 'time'
@@ -584,7 +600,7 @@ const AreaChart = <TData = any,>({
               .y((d) => yFn(finiteValue((d as Record<string, unknown>)[column.key]) as number))
               .defined(
                 (d) =>
-                  d != null &&
+                  isValidX(d) &&
                   finiteValue((d as Record<string, unknown>)[column.key]) !==
                     undefined
               );
@@ -613,7 +629,7 @@ const AreaChart = <TData = any,>({
         fanG.attr('clip-path', `url(#${revealId})`);
       }
 
-      const presentRows = Array.from(mapPresent((d) => d));
+      const presentRows = Array.from(mapPresent((d) => d)).filter(isValidX);
       const bisectFan = d3
         .bisector((d: TData) =>
           x.scalingFunction === 'time'

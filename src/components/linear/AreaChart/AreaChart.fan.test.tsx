@@ -303,6 +303,92 @@ describe('AreaChart fan chart (#103)', () => {
     expect(document.querySelector('#fan-omitted .area')).toBeTruthy();
     expect(document.querySelector('#fan-omitted .bands')).toBeNull();
   });
+
+  it('breaks path segments at an invalid date and does not write NaN', () => {
+    const data = [
+      { date: '2020-01-01', median: 10, lo: 5, hi: 15 },
+      { date: 'not-a-date', median: 12, lo: 6, hi: 16 },
+      { date: '2020-03-01', median: 14, lo: 7, hi: 18 },
+    ];
+    render(
+      <AreaChart
+        {...layout}
+        id="fan-invalid-date"
+        data={data}
+        x={{ key: 'date', scalingFunction: 'time', time: { isISO: true } }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi', label: 'band' }]}
+      />
+    );
+
+    const svg = screen.getByTestId('fan-invalid-date');
+    const paths = [
+      ...svg.querySelectorAll('.bands path, .series .series-line'),
+    ];
+    expect(paths.length).toBeGreaterThan(0);
+    paths.forEach((path) => {
+      const d = path.getAttribute('d') ?? '';
+      expect(d).not.toContain('NaN');
+      // Valid rows on either side of the bad date are separate segments.
+      expect((d.match(/M/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('does not throw on hover when a row has an invalid date', () => {
+    const data = [
+      { date: '2020-01-01', median: 10, lo: 5, hi: 15 },
+      { date: 'not-a-date', median: 12, lo: 6, hi: 16 },
+      { date: '2020-03-01', median: 14, lo: 7, hi: 18 },
+    ];
+    render(
+      <AreaChart
+        {...layout}
+        id="fan-invalid-date-hover"
+        data={data}
+        x={{ key: 'date', scalingFunction: 'time', time: { isISO: true } }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+        tooltip={{}}
+      />
+    );
+
+    const hover = document.querySelector('#fan-invalid-date-hover .fan-hover');
+    expect(hover).toBeTruthy();
+    expect(() =>
+      fireEvent.mouseMove(hover!, { clientX: 300, clientY: 100 })
+    ).not.toThrow();
+  });
+
+  it('mounts without throwing when y is an empty array', () => {
+    expect(() =>
+      render(
+        <AreaChart
+          {...layout}
+          id="fan-empty-y"
+          data={fanData}
+          x={{ key: 'year' }}
+          y={[]}
+          bands={twoBands}
+        />
+      )
+    ).not.toThrow();
+    expect(screen.getByTestId('fan-empty-y')).toBeTruthy();
+    // Bands can still draw; there is no central series and no y[0] axis.
+    expect(document.querySelectorAll('#fan-empty-y .series .series-line')).toHaveLength(0);
+
+    expect(() =>
+      render(
+        <AreaChart
+          {...layout}
+          id="area-empty-y"
+          data={fanData}
+          x={{ key: 'year' }}
+          y={[]}
+        />
+      )
+    ).not.toThrow();
+    expect(screen.getByTestId('area-empty-y')).toBeTruthy();
+  });
 });
 
 describe('AreaChart fan-chart catalog routing (#103)', () => {

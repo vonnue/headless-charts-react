@@ -63,7 +63,7 @@ package, so tools and coding agents can read it from `node_modules`.
 
 It also resolves named chart types that are not components of their own — a
 streamgraph is an `AreaChart` with `stacking.type`, a waterfall is a
-`ColumnChartStacked` with `waterfall`, a histogram is a `ColumnChart` with
+`BarChart` with `waterfall`, a histogram is a `BarChart` with
 `x.bin`, a donut is a `PieChart` with `innerRadius`.
 
 The same information is available as data:

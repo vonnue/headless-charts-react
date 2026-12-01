@@ -186,7 +186,7 @@
       "count": 20
     },
     "@typescript-eslint/no-unused-expressions": {
-      "count": 18
+      "count": 12
     }
   },
   "src/components/linear/SpineChart/SpineChart.stories.tsx": {

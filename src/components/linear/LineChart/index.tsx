@@ -489,81 +489,94 @@ const LineChart = <TData = any,>({
       .attr('clip-path', `url(#${clipId})`);
 
     const drawLeftSeries = () => {
-      zooming &&
-        (function () {
-          selectAll('.left-series').remove();
-          selectAll('.left-circles').remove();
-        })();
+      leftG
+        .selectAll<SVGGElement, (typeof allLeftY)[number]>('g.group')
+        .data(allLeftY, (column) => column.key)
+        .join((enter) => enter.append('g').attr('class', 'group'))
+        .each(function (column) {
+          const columnG = select(this);
 
-      // Draw left axis values
+          const seriesData = data.filter(
+            (d: any) =>
+              isFiniteNumber(d[column.key]) || column.unknown === 'zero'
+          );
 
-      allLeftY.map((column) => {
-        const seriesData = data.filter(
-          (d: any) =>
-            isFiniteNumber(d[column.key]) || column.unknown === 'zero'
-        );
+          const columnCurve =
+            //@ts-ignore
+            curveMapping[column.curve] || curveMapping['default'];
 
-        const columnG = leftG.append('g').attr('class', 'group');
+          const newLine = line()
+            .x((d) => {
+              return x.scalingFunction === 'time'
+                ? xFn(toDateTime(d))
+                : // @ts-ignore
+                  xFn(d[x.key]);
+            })
+            // @ts-ignore
+            .y((d) => yLeftFn(d[column.key] || (column.unknown === 'zero' && 0)))
+            .curve(columnCurve || curveLinear);
 
-        const columnCurve =
-          //@ts-ignore
-          curveMapping[column.curve] || curveMapping['default'];
+          const isNewPath = columnG.select('path.left-series').empty();
+          const seriesPath = columnG
+            .selectAll('path.left-series')
+            .data([seriesData])
+            .join((enter) =>
+              enter
+                .append('path')
+                .attr(
+                  'class',
+                  `left-series stroke-current ${column.className || ''}`
+                )
+                .attr('fill', 'none')
+                .attr('clip-path', `url(#${clipId})`)
+            )
+            //@ts-ignore
+            .attr('d', newLine);
 
-        const newLine = line()
-          .x((d) => {
-            return x.scalingFunction === 'time'
-              ? xFn(toDateTime(d))
-              : // @ts-ignore
-                xFn(d[x.key]);
-          })
-          // @ts-ignore
-          .y((d) => yLeftFn(d[column.key] || (column.unknown === 'zero' && 0)))
-          .curve(columnCurve || curveLinear);
-
-        const seriesPath = columnG
-          .append('path')
-          .attr('class', `left-series stroke-current ${column.className || ''}`)
-          .datum(seriesData)
-          .attr('fill', 'none')
-          .attr('clip-path', `url(#${clipId})`)
-          //@ts-ignore
-          .attr('d', newLine);
-
-        column.label?.show &&
           columnG
-            .append('text')
-            .attr('class', `y-line-labels ${column.label.className || ''}`)
+            .selectAll('text.y-line-labels')
+            .data(column.label?.show ? [column] : [])
+            .join('text')
+            .attr('class', `y-line-labels ${column.label?.className || ''}`)
             .text(column.key)
             .attr('x', width - (padding?.right ?? 0) - 10)
-            .attr(
-              'y',
+            .attr('y', () =>
               // @ts-ignore
               yLeftFn(seriesData[seriesData.length - 1][column.key])
             );
 
-        if (duration) {
-          // @ts-ignore
-          const l = seriesPath.node().getTotalLength();
+          if (duration && isNewPath) {
+            // @ts-ignore
+            const l = seriesPath.node().getTotalLength();
 
-          seriesPath
-            .attr('stroke-dasharray', `0,${l}`)
-            .transition()
-            .ease(easeLinear)
-            .duration(duration)
-            .attr('stroke-dasharray', `${l},${l}`);
-        }
+            seriesPath
+              .attr('stroke-dasharray', `0,${l}`)
+              .transition()
+              .ease(easeLinear)
+              .duration(duration)
+              .attr('stroke-dasharray', `${l},${l}`)
+              .on('end', () => {
+                seriesPath
+                  .attr('stroke-dasharray', null)
+                  .attr('stroke-dashoffset', null);
+              });
+          } else if (!isNewPath) {
+            seriesPath
+              .interrupt()
+              .attr('stroke-dasharray', null)
+              .attr('stroke-dashoffset', null);
+          }
 
-        column.symbol &&
-          column.symbol !== 'none' &&
-          leftG
-            .selectAll('.left-g')
-            .data(seriesData)
-            .enter()
-            .append('path')
+          const leftMarker =
+            column.symbol && column.symbol !== 'none' ? column.symbol : null;
+          columnG
+            .selectAll('path.left-circles')
+            .data(leftMarker ? seriesData : [])
+            .join('path')
             .attr(
               'd',
               symbol()
-                .type(shapeMapping[column.symbol] || symbolCircle)
+                .type(shapeMapping[leftMarker || 'circle'] || symbolCircle)
                 .size(column.size || 16)
             )
             .attr('class', `left-circles ${column.className} fill-current`)
@@ -579,7 +592,7 @@ const LineChart = <TData = any,>({
                   d[column.key] || (column.unknown === 'zero' && 0)
                 )})`
             );
-      });
+        });
     };
 
     const rightG = g
@@ -588,84 +601,98 @@ const LineChart = <TData = any,>({
       .attr('clip-path', `url(#${clipId})`);
 
     const drawRightSeries = () => {
-      zooming &&
-        (function () {
-          selectAll('.right-series').remove();
-          selectAll('.right-circles').remove();
-        })();
-      allRightY.map((column) => {
-        const columnCurve =
-          //@ts-ignore
-          curveMapping[column.curve] || curveMapping['default'];
+      rightG
+        .selectAll<SVGGElement, (typeof allRightY)[number]>('g.group')
+        .data(allRightY, (column) => column.key)
+        .join((enter) => enter.append('g').attr('class', 'group'))
+        .each(function (column) {
+          const columnG = select(this);
 
-        const newLine = line()
-          .x((d: any) =>
-            x.scalingFunction === 'time' ? xFn(toDateTime(d)) : xFn(d[x.key])
-          )
-          .y((d: any) =>
+          const columnCurve =
+            //@ts-ignore
+            curveMapping[column.curve] || curveMapping['default'];
+
+          const newLine = line()
+            .x((d: any) =>
+              x.scalingFunction === 'time' ? xFn(toDateTime(d)) : xFn(d[x.key])
+            )
+            .y((d: any) =>
+              // @ts-ignore
+              yRightFn(d[column.key] || (column.unknown === 'zero' && 0))
+            )
+            .curve(columnCurve || curveLinear);
+
+          const seriesData = data.filter(
+            (d: any) =>
+              isFiniteNumber(d[column.key]) || column.unknown === 'zero'
+          );
+
+          const isNewPath = columnG.select('path.right-series').empty();
+          const seriesPath = columnG
+            .selectAll('path.right-series')
+            .data([seriesData])
+            .join((enter) =>
+              enter
+                .append('path')
+                .attr(
+                  'class',
+                  `right-series stroke-current ${column.className || ''}`
+                )
+                .attr('fill', 'none')
+                .attr('clip-path', `url(#${clipId})`)
+            )
             // @ts-ignore
-            yRightFn(d[column.key] || (column.unknown === 'zero' && 0))
-          )
-          .curve(columnCurve || curveLinear);
+            .attr('d', newLine);
 
-        const columnG = rightG.append('g').attr('class', 'group');
-
-        const seriesData = data.filter(
-          (d: any) =>
-            isFiniteNumber(d[column.key]) || column.unknown === 'zero'
-        );
-        const seriesPath = columnG
-          .append('path')
-          .attr(
-            'class',
-            `right-series stroke-current ${column.className || ''}`
-          )
-          .datum(seriesData)
-          .attr('fill', 'none')
-          .attr('clip-path', `url(#${clipId})`)
-          // @ts-ignore
-          .attr('d', newLine);
-
-        column.label?.show &&
           columnG
-            .append('text')
-            .attr('class', `y-line-labels ${column.label.className || ''}`)
+            .selectAll('text.y-line-labels')
+            .data(column.label?.show ? [column] : [])
+            .join('text')
+            .attr('class', `y-line-labels ${column.label?.className || ''}`)
             .text(column.key)
             .attr(
               'x',
               width - (margin?.right ?? 0) - (padding?.right ?? 0) - 10
             )
-            .attr(
-              'y',
+            .attr('y', () =>
               // @ts-ignore
               yRightFn(seriesData[seriesData.length - 1][column.key])
             );
 
-        if (duration) {
-          // @ts-ignore
-          const l = seriesPath.node().getTotalLength();
+          if (duration && isNewPath) {
+            // @ts-ignore
+            const l = seriesPath.node().getTotalLength();
 
-          seriesPath
-            .attr('stroke-dasharray', `0,${l}`)
-            .transition()
-            .duration(duration)
-            .attr('stroke-dasharray', `${l},${l}`);
-        }
+            seriesPath
+              .attr('stroke-dasharray', `0,${l}`)
+              .transition()
+              .duration(duration)
+              .attr('stroke-dasharray', `${l},${l}`)
+              .on('end', () => {
+                seriesPath
+                  .attr('stroke-dasharray', null)
+                  .attr('stroke-dashoffset', null);
+              });
+          } else if (!isNewPath) {
+            seriesPath
+              .interrupt()
+              .attr('stroke-dasharray', null)
+              .attr('stroke-dashoffset', null);
+          }
 
-        column.symbol &&
-          column.symbol !== 'none' &&
-          leftG
-            .selectAll('.right-g')
-            .data(seriesData)
-            .enter()
-            .append('path')
+          const rightMarker =
+            column.symbol && column.symbol !== 'none' ? column.symbol : null;
+          columnG
+            .selectAll('path.right-circles')
+            .data(rightMarker ? seriesData : [])
+            .join('path')
             .attr(
               'd',
               symbol()
-                .type(shapeMapping[column.symbol] || symbolCircle)
+                .type(shapeMapping[rightMarker || 'circle'] || symbolCircle)
                 .size(column.size || 16)
             )
-            .attr('class', `left-circles ${column.className} fill-current`)
+            .attr('class', `right-circles ${column.className} fill-current`)
             .attr(
               'transform',
               (d: any) =>
@@ -678,11 +705,11 @@ const LineChart = <TData = any,>({
                   d[column.key] || (column.unknown === 'zero' && 0)
                 )})`
             );
-      });
+        });
     };
 
     const drawReferenceLines = () => {
-      zooming && selectAll('.reference-line').remove();
+      zooming && svg.selectAll('.reference-line').remove();
       referenceLines.map((object) => {
         object.x &&
           //@ts-ignore
@@ -761,7 +788,7 @@ const LineChart = <TData = any,>({
     }
 
     function onMouseLeave() {
-      selectAll('.axis-point-line').remove();
+      svg.selectAll('.axis-point-line').remove();
 
       tooltip && tooltipDiv.style('opacity', '0').style('-1000px');
     }
@@ -815,7 +842,7 @@ const LineChart = <TData = any,>({
     }
 
     function onMouseMove(event: MouseEvent) {
-      selectAll('.axis-point-line').remove();
+      svg.selectAll('.axis-point-line').remove();
       // @ts-ignore
       const [cX] = pointer(event, this);
 

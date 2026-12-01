@@ -141,7 +141,7 @@
   },
   "src/components/linear/AreaChart/index.tsx": {
     "@typescript-eslint/ban-ts-comment": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 13
@@ -158,16 +158,6 @@
   "src/components/linear/BarChart/index.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 12
-    }
-  },
-  "src/components/linear/BarChartStacked/BarChartStacked.tooltip.stories.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/components/linear/ColumnChartStacked/ColumnChartStacked.stories.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "src/components/linear/LineChart/LineChart.stories.tsx": {

@@ -360,7 +360,10 @@ const AreaChart = <TData = any,>({
         return date instanceof Date && Number.isFinite(date.getTime());
       }
       const v = (d as Record<string, unknown>)[x.key];
-      return v != null && v !== '' && Number.isFinite(Number(v));
+      return (
+        (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) &&
+        Number.isFinite(Number(v))
+      );
     };
 
     const xFn =
@@ -384,10 +387,12 @@ const AreaChart = <TData = any,>({
           x.scalingFunction === 'time'
             ? d3Extent(mapPresent((d) => toDateTime(d)))
             : d3Extent(
-                mapPresent((d) =>
-                  // @ts-ignore
-                  x.convert ? x.convert(d) : d[x.key]
-                )
+                mapPresent((d) => {
+                  if (!isValidX(d)) return undefined;
+                  return x.convert
+                    ? x.convert(d)
+                    : Number((d as Record<string, unknown>)[x.key]);
+                })
               );
       }
       xFunction.domain([

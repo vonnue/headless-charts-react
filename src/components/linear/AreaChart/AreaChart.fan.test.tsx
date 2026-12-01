@@ -386,6 +386,33 @@ describe('AreaChart fan chart (#103)', () => {
     });
   });
 
+  it('uses a numeric x-domain for mixed-length numeric strings', () => {
+    const { container } = render(
+      <AreaChart
+        {...layout}
+        id="fan-numeric-string-domain"
+        data={[
+          { year: '9', median: 10, lo: 5, hi: 15 },
+          { year: '10', median: 12, lo: 6, hi: 16 },
+          { year: '100', median: 14, lo: 7, hi: 18 },
+        ]}
+        x={{ key: 'year' }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+
+    // margin.left 40, margin.right 20, width 600 → range [40, 580].
+    // Lexical extent of '9','10','100' would be ['10','9'], not [9, 100].
+    const d =
+      container.querySelector('#fan-numeric-string-domain .series .series-line')
+        ?.getAttribute('d') ?? '';
+    const xs = Array.from(d.matchAll(/[ML]([-\d.e]+),/g), (m) => Number(m[1]));
+    expect(xs.length).toBeGreaterThan(0);
+    expect(Math.min(...xs)).toBeCloseTo(40, 6);
+    expect(Math.max(...xs)).toBeCloseTo(580, 6);
+  });
+
   it('mounts without throwing when y is an empty array', () => {
     expect(() =>
       render(

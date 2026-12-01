@@ -332,9 +332,10 @@ const AreaChart = <TData = any,>({
 
     const g = svg.append('g');
 
+    const clipId = `${String(id).replace(/[^A-Za-z0-9_-]+/g, '_')}-clip`;
     svg
       .append('clipPath')
-      .attr('id', 'clip')
+      .attr('id', clipId)
       .append('rect')
       .attr('x', margin?.left ?? 0)
       .attr('y', (margin?.top ?? 0) - (padding?.top ?? 0))
@@ -375,6 +376,7 @@ const AreaChart = <TData = any,>({
         if (i in data) yield fn(data[i], i);
       }
     };
+    const presentRows = Array.from(mapPresent((d) => d)).filter(isValidX);
 
     const setDefaultXDomain = (xFunction: any) => {
       const startPinned = isFiniteNumber(x.start);
@@ -471,9 +473,8 @@ const AreaChart = <TData = any,>({
         for (const column of y) {
           pushExtent(
             (function* () {
-              for (const value of mapPresent((d) =>
-                finiteValue((d as Record<string, unknown>)[column.key])
-              )) {
+              for (const d of presentRows) {
+                const value = finiteValue((d as Record<string, unknown>)[column.key]);
                 if (value !== undefined) yield value;
               }
             })()
@@ -483,9 +484,8 @@ const AreaChart = <TData = any,>({
         for (const band of bands) {
           pushExtent(
             (function* () {
-              for (let i = 0; i < data.length; i++) {
-                if (!(i in data)) continue;
-                const row = data[i] as Record<string, unknown>;
+              for (const d of presentRows) {
+                const row = d as Record<string, unknown>;
                 const lo = finiteValue(row[band.low]);
                 const hi = finiteValue(row[band.high]);
                 if (lo === undefined || hi === undefined || lo > hi) continue;
@@ -567,12 +567,9 @@ const AreaChart = <TData = any,>({
       const bandG = fanG.append('g').attr('class', 'bands');
       const seriesG = fanG.append('g').attr('class', 'series');
 
-      const drawableBands = bands.filter((band) => {
-        for (let i = 0; i < data.length; i++) {
-          if (i in data && isValidBandPoint(data[i], band)) return true;
-        }
-        return false;
-      });
+      const drawableBands = bands.filter((band) =>
+        presentRows.some((d) => isValidBandPoint(d, band))
+      );
 
       redraw = () => {
         bandG
@@ -590,7 +587,7 @@ const AreaChart = <TData = any,>({
           .attr('class', (band) =>
             twMerge('fill-current stroke-none [fill-opacity:35%]', band.className)
           )
-          .attr('clip-path', 'url(#clip)')
+          .attr('clip-path', `url(#${clipId})`)
           .attr('data-label', (band) => band.label ?? `${band.low}–${band.high}`);
 
         seriesG
@@ -612,7 +609,7 @@ const AreaChart = <TData = any,>({
               );
             return seriesLine(data) ?? null;
           })
-          .attr('clip-path', 'url(#clip)');
+          .attr('clip-path', `url(#${clipId})`);
       };
 
       redraw();
@@ -635,7 +632,6 @@ const AreaChart = <TData = any,>({
         fanG.attr('clip-path', `url(#${revealId})`);
       }
 
-      const presentRows = Array.from(mapPresent((d) => d)).filter(isValidX);
       const bisectFan = d3
         .bisector((d: TData) =>
           x.scalingFunction === 'time'
@@ -712,7 +708,7 @@ const AreaChart = <TData = any,>({
               d?.className || ''
             )
           )
-          .attr('clip-path', 'url(#clip)')
+          .attr('clip-path', `url(#${clipId})`)
           .on('mousemove', (event: MouseEvent) => {
             const [mouseX] = d3.pointer(event);
             const x0 = xFn.invert(mouseX);

@@ -359,6 +359,33 @@ describe('AreaChart fan chart (#103)', () => {
     ).not.toThrow();
   });
 
+  it('draws a finite path when x values are numeric strings', () => {
+    render(
+      <AreaChart
+        {...layout}
+        id="fan-numeric-string-x"
+        data={[
+          { year: '2020', median: 10, lo: 5, hi: 15 },
+          { year: '2021', median: 12, lo: 6, hi: 16 },
+          { year: '2022', median: 14, lo: 7, hi: 18 },
+        ]}
+        x={{ key: 'year' }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+
+    const paths = document.querySelectorAll(
+      '#fan-numeric-string-x .bands path, #fan-numeric-string-x .series .series-line'
+    );
+    expect(paths.length).toBeGreaterThan(0);
+    paths.forEach((path) => {
+      const d = path.getAttribute('d') ?? '';
+      expect(d).not.toBe('');
+      expect(d).not.toContain('NaN');
+    });
+  });
+
   it('mounts without throwing when y is an empty array', () => {
     expect(() =>
       render(

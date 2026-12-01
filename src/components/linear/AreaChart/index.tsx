@@ -359,7 +359,8 @@ const AreaChart = <TData = any,>({
         const date = parseDate((d as Record<string, unknown>)[x.key]);
         return date instanceof Date && Number.isFinite(date.getTime());
       }
-      return isFiniteNumber((d as Record<string, unknown>)[x.key]);
+      const v = (d as Record<string, unknown>)[x.key];
+      return v != null && v !== '' && Number.isFinite(Number(v));
     };
 
     const xFn =

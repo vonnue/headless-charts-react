@@ -13,7 +13,7 @@ import useTooltip from '@/hooks/useTooltip';
 import useChartSize from '@/hooks/useChartSize';
 import { ChartProps, TooltipConfig } from '@/types';
 import { chartClassName } from '@/utils';
-import { isFiniteNumber, resolveBound } from '@/utils/domain';
+import { isFiniteNumber, logTickValues, resolveBound } from '@/utils/domain';
 import { numericAxisDomain } from './numericAxisDomain';
 import { warnOnceInDev } from '@/utils/devEnvironment';
 import { interruptTransitions } from '@/utils/interruptTransitions';
@@ -635,7 +635,10 @@ const ParallelCoordinatesChart = <TData = any,>({ // eslint-disable-line @typesc
         dim.format(v)
       );
       if (dim.empty) axis.tickValues([]);
-      else if (dim.type !== 'point') axis.ticks(dim.ticks);
+      else if (dim.type === 'log') {
+        const [lo, hi] = dim.axisScale.domain() as number[];
+        axis.tickValues(logTickValues(lo, hi, dim.ticks));
+      } else if (dim.type !== 'point') axis.ticks(dim.ticks);
       g.call(axis);
       g.append('text')
         .attr('data-testid', 'pc-axis-label')

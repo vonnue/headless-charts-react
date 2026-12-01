@@ -334,6 +334,29 @@ describe('AreaChart fan chart (#103)', () => {
     });
   });
 
+  it('ignores invalid-x rows when computing the fan y-domain', () => {
+    const { container } = render(
+      <AreaChart
+        {...layout}
+        id="fan-invalid-date-ydomain"
+        data={[
+          { date: '2020-01-01', median: 3, lo: 1, hi: 5 },
+          { date: 'not-a-date', median: 0, lo: -1000, hi: 1000 },
+          { date: '2020-03-01', median: 4, lo: 2, hi: 5 },
+        ]}
+        x={{ key: 'date', scalingFunction: 'time', time: { isISO: true } }}
+        y={[{ key: 'median' }]}
+        bands={[{ low: 'lo', high: 'hi' }]}
+      />
+    );
+
+    const ticks = yTicks(container);
+    expect(ticks.get('1')).toBeCloseTo(BOTTOM, 2);
+    expect(ticks.get('5')).toBeCloseTo(TOP, 2);
+    expect(ticks.get('-1000')).toBeUndefined();
+    expect(ticks.get('1000')).toBeUndefined();
+  });
+
   it('does not throw on hover when a row has an invalid date', () => {
     const data = [
       { date: '2020-01-01', median: 10, lo: 5, hi: 15 },
@@ -411,6 +434,48 @@ describe('AreaChart fan chart (#103)', () => {
     expect(xs.length).toBeGreaterThan(0);
     expect(Math.min(...xs)).toBeCloseTo(40, 6);
     expect(Math.max(...xs)).toBeCloseTo(580, 6);
+  });
+
+  it('uses a per-chart clip id for bands and the central line', () => {
+    render(
+      <>
+        <AreaChart
+          {...layout}
+          id="fan-clip-a"
+          data={fanData}
+          x={{ key: 'year' }}
+          y={[{ key: 'median' }]}
+          bands={twoBands}
+        />
+        <AreaChart
+          {...layout}
+          id="fan-clip-b"
+          data={fanData}
+          x={{ key: 'year' }}
+          y={[{ key: 'median' }]}
+          bands={twoBands}
+        />
+      </>
+    );
+
+    expect(document.getElementById('fan-clip-a-clip')).toBeTruthy();
+    expect(document.getElementById('fan-clip-b-clip')).toBeTruthy();
+    expect(document.getElementById('clip')).toBeNull();
+
+    const pathsA = document.querySelectorAll(
+      '#fan-clip-a .bands path, #fan-clip-a .series .series-line'
+    );
+    const pathsB = document.querySelectorAll(
+      '#fan-clip-b .bands path, #fan-clip-b .series .series-line'
+    );
+    expect(pathsA.length).toBeGreaterThan(0);
+    expect(pathsB.length).toBeGreaterThan(0);
+    pathsA.forEach((path) =>
+      expect(path.getAttribute('clip-path')).toBe('url(#fan-clip-a-clip)')
+    );
+    pathsB.forEach((path) =>
+      expect(path.getAttribute('clip-path')).toBe('url(#fan-clip-b-clip)')
+    );
   });
 
   it('mounts without throwing when y is an empty array', () => {

@@ -14,14 +14,14 @@
     "url": "https://github.com/vonnue/headless-charts-react.git"
   },
   "type": "module",
-  "main": "dist/index.cjs.js",
+  "main": "dist/index.cjs",
   "module": "dist/index.es.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.es.js",
-      "require": "./dist/index.cjs.js"
+      "require": "./dist/index.cjs"
     },
     "./catalog.json": "./catalog.json",
     "./AGENTS.md": "./AGENTS.md"
@@ -47,6 +47,7 @@
     "build-storybook": "storybook build",
     "test:hooks": "bash .claude/hooks/tests/subagent-block-risky-actions.test.sh",
     "test:unit": "vitest run --project unit",
+    "test:exports": "node scripts/smoke-exports.mjs",
     "test:storybook": "vitest run --project storybook",
     "docs": "vitest run src/catalog/catalog.generated.test.ts --update && node scripts/sync-jsdoc.mjs",
     "docs:check": "vitest run src/catalog/catalog.generated.test.ts && node scripts/sync-jsdoc.mjs --check",

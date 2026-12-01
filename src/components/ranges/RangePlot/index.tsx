@@ -23,6 +23,7 @@ import {
   ValueAxisConfig,
 } from '@/types';
 import { chartClassName } from '@/utils';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { resolveBound } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
@@ -111,7 +112,8 @@ const RangePlot = <TData = any,>({
   const { onMouseOver, onMouseMove, onMouseLeave } = useTooltip({
     id,
     tooltip,
-    defaultHtml: (d: any) => `${d[y.key]}: ${d[x.minKey]} to ${d[x.maxKey]}`,
+    defaultHtml: (d: any) =>
+      `${escapeHtml(`${d[y.key]}`)}: ${escapeHtml(`${d[x.minKey]}`)} to ${escapeHtml(`${d[x.maxKey]}`)}`,
   });
   const { drawAxis } = useAxis();
   // Redraws when the svg's rendered size changes, including container-driven

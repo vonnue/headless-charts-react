@@ -154,13 +154,6 @@ const defaultNumberFormat = d3Format('~g');
 const hasOwn = (o: object | undefined, k: string) =>
   !!o && Object.prototype.hasOwnProperty.call(o, k);
 
-const escapeHtml = (s: string) =>
-  s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-
 /** Strings → `{ key }`; first of each key wins. No warnings here (render-safe). */
 const normalizeDimensions = (
   dimensions: ReadonlyArray<string | PCDimension> | undefined
@@ -205,7 +198,7 @@ const tooltipHtml = (
   const allow = (k: string) => !keys || keys.includes(k);
   if (labelKey && allow(labelKey)) {
     const v = (d.data as Row | undefined)?.[labelKey];
-    if (!isAbsent(v)) rows.push(escapeHtml(String(v)));
+    if (!isAbsent(v)) rows.push(String(v));
   }
   dims.forEach((dim) => {
     if (!allow(dim.key)) return;
@@ -214,7 +207,7 @@ const tooltipHtml = (
       v === null || v === undefined
         ? 'n/a'
         : formatterOf(dim, typeof v === 'string')(v);
-    rows.push([escapeHtml(dim.label ?? dim.key), escapeHtml(String(text))]);
+    rows.push([dim.label ?? dim.key, text]);
   });
   return tooltipRows(rows);
 };

@@ -605,6 +605,26 @@ describe('14: tooltip', () => {
     );
     expect(hover('lp14c')).toBe('custom c');
   });
+
+  it('escapes markup in the category and value without changing tooltip.html', () => {
+    render(
+      <LollipopChart
+        id='lp14esc'
+        style={STYLE}
+        tooltip={{}}
+        data={[
+          { name: '<b>x</b>', v: 30 },
+          { name: 'a & b', v: 10 },
+        ]}
+        x={X_CAT}
+        y={Y_VAL}
+      />,
+    );
+    // Value-descending: first hit is the 30 / <b>x</b> row.
+    expect(hover('lp14esc')).toBe('&lt;b&gt;x&lt;/b&gt;: 30');
+    expect(tooltipOf('lp14esc')?.querySelector('b')).toBeNull();
+    expect(hover('lp14esc', 1)).toBe('a &amp; b: 10');
+  });
 });
 
 describe('15: LollipopVChart tooltip is opt-in', () => {

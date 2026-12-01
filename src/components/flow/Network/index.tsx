@@ -1,5 +1,6 @@
 import { axisBottom, axisLeft, axisRight, axisTop } from 'd3-axis';
 import { chartClassName } from '@/utils';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { twMerge } from 'tailwind-merge';
 import { extent } from 'd3-array';
 import {
@@ -536,7 +537,7 @@ const Network = <TData = any,>({
     onMouseOver: onMouseOverNode,
   } = useTooltip({
     tooltip: nodeDef?.tooltip,
-    defaultHtml: (d: NodeDatum) => `${d[nodeDef?.idKey]}`,
+    defaultHtml: (d: NodeDatum) => escapeHtml(`${d[nodeDef?.idKey]}`),
     id,
   });
 
@@ -547,7 +548,7 @@ const Network = <TData = any,>({
   } = useTooltip({
     tooltip: edgeDef?.tooltip,
     defaultHtml: (d: LinkDatum) =>
-      `${endpoint(d.source)[nodeDef.idKey]} -> ${endpoint(d.target)[nodeDef.idKey]}`,
+      `${escapeHtml(`${endpoint(d.source)[nodeDef.idKey]}`)} -> ${escapeHtml(`${endpoint(d.target)[nodeDef.idKey]}`)}`,
     id,
   });
 

@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook } from '@testing-library/react';
 
 import { TooltipConfig } from '@/types';
+import { tooltipRows } from '@/utils/tooltipRows';
 import useTooltip from './useTooltip';
 
 type HookProps = Parameters<typeof useTooltip>[0];
@@ -482,6 +483,75 @@ describe('useTooltip', () => {
       expect(defaultHtml).toHaveBeenCalledTimes(1);
       expect(tooltipEl('absent-cycle').innerHTML).toBe('default');
       expect(classesOf(tooltipEl('absent-cycle'))).toStrictEqual(['absolute', 'opacity-0']);
+    });
+  });
+
+  describe('HTML escaping', () => {
+    const dirty = {
+      name: '<b>x</b>',
+      note: '<img src=x onerror=1>',
+      amp: 'a & b',
+      quotes: `he said "hi" & 'bye'`,
+    };
+
+    it('escapes markup in tooltip.keys labels and values', () => {
+      const { result } = mount({
+        id: 'esc-keys',
+        tooltip: { keys: ['name', 'note', 'amp', 'quotes'] },
+      });
+
+      act(() => result.current.onMouseOver(at(0, 0), dirty));
+
+      const el = tooltipEl('esc-keys');
+      expect(el.textContent).toBe(
+        'name: <b>x</b>note: <img src=x onerror=1>amp: a & bquotes: he said "hi" & \'bye\''
+      );
+      expect(el.querySelector('b')).toBeNull();
+      expect(el.querySelector('img')).toBeNull();
+      expect(el.innerHTML).toContain('&lt;b&gt;x&lt;/b&gt;');
+      expect(el.innerHTML).toContain('a &amp; b');
+      // jsdom serializes quotes in text nodes as literal " / ' when reading innerHTML.
+      expect(el.textContent).toContain('he said "hi" & \'bye\'');
+    });
+
+    it('escapes markup in the Object.entries fallback', () => {
+      const { result } = mount({ id: 'esc-entries', tooltip: {} });
+
+      act(() => result.current.onMouseOver(at(0, 0), { name: dirty.name, amp: dirty.amp }));
+
+      const el = tooltipEl('esc-entries');
+      expect(el.textContent).toBe('name: <b>x</b>amp: a & b');
+      expect(el.querySelector('b')).toBeNull();
+      expect(el.innerHTML).toBe('name: &lt;b&gt;x&lt;/b&gt;<br>amp: a &amp; b');
+    });
+
+    it('escapes markup when defaultHtml is built with tooltipRows, without double-escaping', () => {
+      const { result } = mount({
+        id: 'esc-default',
+        tooltip: {},
+        defaultHtml: (d) => tooltipRows([['name', d.name], ['amp', d.amp]]),
+      });
+
+      act(() => result.current.onMouseOver(at(0, 0), dirty));
+
+      const el = tooltipEl('esc-default');
+      expect(el.textContent).toBe('name: <b>x</b>amp: a & b');
+      expect(el.querySelector('b')).toBeNull();
+      expect(el.innerHTML).toBe('name: &lt;b&gt;x&lt;/b&gt;<br>amp: a &amp; b');
+    });
+
+    it('leaves tooltip.html as real HTML', () => {
+      const { result } = mount({
+        id: 'esc-html',
+        tooltip: { html: (d) => `<b>${d.name}</b>`, keys: ['amp'] },
+        defaultHtml: () => 'default',
+      });
+
+      act(() => result.current.onMouseOver(at(0, 0), { name: 'Apples' }));
+
+      const el = tooltipEl('esc-html');
+      expect(el.innerHTML).toBe('<b>Apples</b>');
+      expect(el.querySelector('b')?.textContent).toBe('Apples');
     });
   });
 });

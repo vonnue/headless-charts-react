@@ -21,6 +21,7 @@ import { chartClassName, binData, deepValue } from '@/utils';
 import { resolveBound } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { resolveDrawing } from '@/utils/drawing';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { tooltipRows } from '@/utils/tooltipRows';
 import { scaleLinear, scaleBand, scaleSequential } from 'd3-scale';
 import { twMerge } from 'tailwind-merge';
@@ -237,25 +238,29 @@ const ScatterPlot = <TData = any,>({
           [y.key, d[y.key]],
           ['count', d.count],
         ])
-    : (d: any) =>
+    : (d: any) => {
         // Unbinned markup puts `<br/>` then a newline and 4 spaces before
-        // each optional field, including when that field is absent.
-        tooltipRows(
+        // each optional field, including when that field is absent. Optional
+        // rows keep a trailing `<br/>` outside the escaped key/value text,
+        // because tooltipRows would escape a `<br/>` inside a bare string.
+        const optionalRow = (key: string | undefined, value: unknown) =>
+          key ? `${escapeHtml(key)} ${escapeHtml(`${value}`)}<br/>` : '';
+        return (
+          tooltipRows(
+            [
+              [x.key, d[x.key]],
+              [y.key, d[y.key]],
+            ],
+            { sep: ' ' }
+          ) +
+          '<br/>\n    ' +
           [
-            [x.key, d[x.key]],
-            [y.key, d[y.key]],
-          ],
-          { sep: ' ' }
-        ) +
-        '<br/>\n    ' +
-        tooltipRows(
-          [
-            color?.key ? `${color.key} ${d[color.key]}<br/>` : '',
-            size?.key ? `${size.key} ${d[size.key]}<br/>` : '',
-            shape?.key ? `${shape.key} ${d[shape.key]}<br/>` : '',
-          ],
-          { join: '\n    ' }
+            optionalRow(color?.key, color?.key ? d[color.key] : undefined),
+            optionalRow(size?.key, size?.key ? d[size.key] : undefined),
+            optionalRow(shape?.key, shape?.key ? d[shape.key] : undefined),
+          ].join('\n    ')
         );
+      };
 
   const { onMouseOver, onMouseLeave, onMouseMove } = useTooltip({
     id,

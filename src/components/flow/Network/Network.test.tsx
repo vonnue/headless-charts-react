@@ -7,7 +7,7 @@
  * Redraw lifecycle (#10) is covered in Network.effects.test.tsx.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 
 import Network from '.';
 import edges from './edges.json';
@@ -64,5 +64,44 @@ describe('Network edge keys (#20)', () => {
       render(<Network id='ek3' nodes={idNodes} edges={[{ source: '1', target: '2' }]} nodeDef={{ idKey: 'id' }} edgeDef={{}} style={S} />)
     ).not.toThrow();
     expect(lines()).toBe(1);
+  });
+});
+
+describe('Network default tooltip HTML escaping', () => {
+  beforeEach(() => {
+    document.querySelectorAll('[id^="tooltip"]').forEach((el) => el.remove());
+  });
+
+  it('escapes markup in node ids and in each link endpoint, leaving the " -> " separator as text', () => {
+    render(
+      <Network
+        id='net-esc'
+        nodes={[{ name: '<b>x</b>' }, { name: 'a & b' }]}
+        edges={[{ source: '<b>x</b>', target: 'a & b' }]}
+        nodeDef={{ idKey: 'name', tooltip: {} }}
+        edgeDef={{ sourceKey: 'source', targetKey: 'target', tooltip: {} }}
+        style={S}
+      />
+    );
+
+    const node = document.querySelector('#net-esc path.fill-black');
+    if (!node) throw new Error('no node');
+    fireEvent.mouseOver(node);
+    const tip = document.getElementById('tooltip-net-esc');
+    expect(tip?.querySelector('b')).toBeNull();
+    expect(tip?.textContent).toBe('<b>x</b>');
+    expect(tip?.innerHTML).toBe('&lt;b&gt;x&lt;/b&gt;');
+
+    const edge = document.querySelector('#net-esc path.fill-none');
+    if (!edge) throw new Error('no edge');
+    fireEvent.mouseOver(edge);
+    expect(tip?.querySelector('b')).toBeNull();
+    // Endpoints are escaped; the " -> " separator is real text (jsdom may
+    // serialize the '>' as &gt; when reading innerHTML).
+    expect(tip?.textContent).toBe('<b>x</b> -> a & b');
+    expect(tip?.innerHTML).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(tip?.innerHTML).toContain('a &amp; b');
+    expect(tip?.innerHTML).not.toContain('&amp;lt;');
+    expect(tip?.innerHTML).not.toContain('&amp;amp;');
   });
 });

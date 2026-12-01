@@ -8,6 +8,7 @@ import useChartSize from '@/hooks/useChartSize';
 
 import { GaugeProps } from '@/types';
 import { chartClassName } from '@/utils';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { resolveDrawing } from '@/utils/drawing';
 import { twMerge } from 'tailwind-merge';
@@ -99,9 +100,9 @@ const PizzaChart = <TData = any,>({
     id,
     tooltip,
     defaultHtml: (d: any) =>
-      `<div class="text-gray-800">${metrics[d.index].key} = ${
-        (data as any)[metrics[d.index].key]
-      }</div>`,
+      `<div class="text-gray-800">${escapeHtml(`${metrics[d.index].key}`)} = ${escapeHtml(
+        `${(data as any)[metrics[d.index].key]}`
+      )}</div>`,
   });
   // Redraws when the svg's rendered size changes, including container-driven
   // resizes (#53). null until measured, so the first draw is at the real size.

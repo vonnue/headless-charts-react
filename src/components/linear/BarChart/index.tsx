@@ -47,6 +47,7 @@ import {
   warnIfBarWidthCapped,
 } from '@/utils/timeScale';
 import { resolveDrawing } from '@/utils/drawing';
+import { escapeHtml } from '@/utils/escapeHtml';
 import { tooltipRows } from '@/utils/tooltipRows';
 
 /** A value series: one bar (or segment) per row. */
@@ -502,7 +503,7 @@ export const BarRenderer = <TData,>(
       const shares = shareLayout
         ? stackSegments(layout as Exclude<Layout, 'grouped'>, [row], keys, diverging)
         : null;
-      return `${categoryValue} <br/> ${tooltipRows(
+      return `${escapeHtml(categoryValue)} <br/> ${tooltipRows(
         keys.map((key, i) => {
           const share = shares?.[i][0]?.share;
           return [

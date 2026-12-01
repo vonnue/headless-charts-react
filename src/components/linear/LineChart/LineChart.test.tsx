@@ -504,3 +504,93 @@ describe('LineChart redraw with current props', () => {
     expect({ a: document.getElementById('tooltip-l-a'), b: document.getElementById('tooltip-l-b') !== null }).toStrictEqual({ a: null, b: true });
   });
 });
+
+describe('LineChart tooltip HTML escaping', () => {
+  beforeEach(() => {
+    document.querySelectorAll('[id^="tooltip"]').forEach((el) => el.remove());
+  });
+
+  const style = { width: '400px', height: '200px' };
+  const dirty = [
+    { year: 2020, name: '<b>x</b>', amp: 'a & b' },
+    { year: 2021, name: '<img src=x onerror=1>', amp: 'a & b' },
+  ];
+
+  const tipOf = (id: string) => {
+    const el = document.getElementById(`tooltip-${id}`);
+    if (!(el instanceof HTMLElement)) throw new Error(`tooltip-${id} not found`);
+    return el;
+  };
+
+  const hover = (id: string) => {
+    const svg = document.getElementById(id);
+    if (!svg) throw new Error(`no svg ${id}`);
+    fireEvent.mouseOver(svg, { clientX: 10000, clientY: 50 });
+    fireEvent.mouseMove(svg, { clientX: 10000, clientY: 50 });
+  };
+
+  it('escapes markup in the default Object.entries tooltip without double-escaping', () => {
+    render(
+      <LineChart
+        id='line-esc-entries'
+        data={dirty}
+        x={{ key: 'year' }}
+        y={[{ key: 'year' }]}
+        tooltip={{}}
+        style={style}
+      />
+    );
+    hover('line-esc-entries');
+
+    const el = tipOf('line-esc-entries');
+    expect(el.querySelector('b')).toBeNull();
+    expect(el.querySelector('img')).toBeNull();
+    // L10-style far-right hover lands on the last row.
+    expect(el.textContent).toContain('<img src=x onerror=1>');
+    expect(el.textContent).toContain('a & b');
+    expect(el.innerHTML).toContain('&lt;img src=x onerror=1&gt;');
+    expect(el.innerHTML).toContain('a &amp; b');
+    expect(el.innerHTML).not.toContain('&amp;lt;');
+    expect(el.innerHTML).not.toContain('&amp;amp;');
+  });
+
+  it('escapes markup in tooltip.keys labels and values', () => {
+    render(
+      <LineChart
+        id='line-esc-keys'
+        data={dirty}
+        x={{ key: 'year' }}
+        y={[{ key: 'year' }]}
+        tooltip={{ keys: ['name', 'amp'] }}
+        style={style}
+      />
+    );
+    hover('line-esc-keys');
+
+    const el = tipOf('line-esc-keys');
+    expect(el.querySelector('b')).toBeNull();
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.textContent).toContain('<img src=x onerror=1>');
+    expect(el.textContent).toContain('a & b');
+    expect(el.innerHTML).toContain('&lt;img src=x onerror=1&gt;');
+    expect(el.innerHTML).toContain('a &amp; b');
+  });
+
+  it('leaves tooltip.html as real HTML', () => {
+    render(
+      <LineChart
+        id='line-esc-html'
+        data={dirty}
+        x={{ key: 'year' }}
+        y={[{ key: 'year' }]}
+        tooltip={{ html: (d: (typeof dirty)[number]) => `<b>${d.year}</b>` }}
+        style={style}
+      />
+    );
+    hover('line-esc-html');
+
+    const el = tipOf('line-esc-html');
+    expect(el.innerHTML).toBe('<b>2021</b>');
+    expect(el.querySelector('b')?.textContent).toBe('2021');
+  });
+});

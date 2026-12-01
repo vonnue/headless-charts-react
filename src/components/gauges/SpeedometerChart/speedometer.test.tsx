@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import SpeedometerChart from '.';
 
@@ -169,5 +169,23 @@ describe('SpeedometerChart', () => {
     const speedometer = screen.getByTestId('speedometer');
     const labelText = speedometer.querySelector('text');
     expect(labelText?.textContent).toBe('Test Label');
+  });
+});
+
+describe('SpeedometerChart default tooltip HTML escaping', () => {
+  it('escapes the numeric value in the default "Value: …" tooltip', () => {
+    render(
+      <SpeedometerChart
+        data={0.5}
+        id='speedometer-esc'
+        tooltip={{}}
+        style={{ width: '400px', height: '200px' }}
+      />
+    );
+    const needle = document.querySelector('#speedometer-esc .data-group');
+    if (!needle) throw new Error('no needle');
+    fireEvent.mouseEnter(needle);
+    const tip = document.getElementById('tooltip-speedometer-esc');
+    expect(tip?.innerHTML).toBe('Value: 0.5');
   });
 });

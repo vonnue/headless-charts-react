@@ -332,7 +332,8 @@ const AreaChart = <TData = any,>({
 
     const g = svg.append('g');
 
-    const clipId = `${String(id).replace(/[^A-Za-z0-9_-]+/g, '_')}-clip`;
+    const chartId = String(id).replace(/[^A-Za-z0-9_-]+/g, '_');
+    const clipId = `${chartId}-clip`;
     svg
       .append('clipPath')
       .attr('id', clipId)
@@ -376,7 +377,6 @@ const AreaChart = <TData = any,>({
         if (i in data) yield fn(data[i], i);
       }
     };
-    const presentRows = Array.from(mapPresent((d) => d)).filter(isValidX);
 
     const setDefaultXDomain = (xFunction: any) => {
       const startPinned = isFiniteNumber(x.start);
@@ -429,6 +429,9 @@ const AreaChart = <TData = any,>({
     });
 
     const isFan = Array.isArray(bands) && bands.length > 0;
+    const presentRows = isFan
+      ? Array.from(mapPresent((d) => d)).filter(isValidX)
+      : [];
     const { duration, delay } = resolveDrawing(drawing);
 
     const finiteValue = (value: unknown): number | undefined =>
@@ -615,7 +618,7 @@ const AreaChart = <TData = any,>({
       redraw();
 
       if (duration) {
-        const revealId = `${id}-fan-reveal`;
+        const revealId = `${chartId}-fan-reveal`;
         const xLeft = (margin?.left ?? 0) + (padding?.left ?? 0);
         const xRight = width - (margin?.right ?? 0) - (padding?.right ?? 0);
         g.append('clipPath')

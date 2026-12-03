@@ -130,7 +130,7 @@ export const renderAgentsMarkdown = (
     .forEach((row) => lines.push(`| ${row.asked} | ${row.render} | ${row.config} |`));
   lines.push('');
   lines.push(
-    "Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `value.min` / `value.max`.",
+    "Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `y.min` / `y.max` (vertical, replaced by `y.start` / `y.end`) and `x.min` / `x.max` (horizontal, replaced by `x.start` / `x.end`).",
   );
   lines.push('');
 

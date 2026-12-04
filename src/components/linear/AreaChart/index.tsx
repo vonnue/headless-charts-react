@@ -434,6 +434,29 @@ const AreaChart = <TData = any,>({
       : [];
     const { duration, delay } = resolveDrawing(drawing);
 
+    const xValue = (d: TData) =>
+      x.scalingFunction === 'time'
+        ? toDateTime(d).getTime()
+        : Number((d as Record<string, unknown>)[x.key]);
+
+    // Clamp to existing rows so bisector.left returning rows.length
+    // (pointer past the last x, e.g. a pinned x.end) cannot read undefined.
+    const closestDatum = (
+      rows: readonly TData[],
+      event: MouseEvent
+    ): TData | undefined => {
+      if (rows.length === 0) return undefined;
+      const [mouseX] = d3.pointer(event);
+      const x0 = xFn.invert(mouseX);
+      const i = d3.bisector(xValue).left(rows, x0, 1);
+      const d0 = rows[Math.max(0, i - 1)];
+      const d1 = rows[Math.min(rows.length - 1, i)];
+      if (d0 == null) return d1;
+      if (d1 == null) return d0;
+      const x0n = Number(x0);
+      return x0n - xValue(d0) > xValue(d1) - x0n ? d1 : d0;
+    };
+
     const finiteValue = (value: unknown): number | undefined =>
       isFiniteNumber(value) ? value : undefined;
 
@@ -635,35 +658,6 @@ const AreaChart = <TData = any,>({
         fanG.attr('clip-path', `url(#${revealId})`);
       }
 
-      const bisectFan = d3
-        .bisector((d: TData) =>
-          x.scalingFunction === 'time'
-            ? toDateTime(d).getTime()
-            : Number((d as Record<string, unknown>)[x.key])
-        )
-        .left;
-
-      const closestFanDatum = (event: MouseEvent): TData | undefined => {
-        if (presentRows.length === 0) return undefined;
-        const [mouseX] = d3.pointer(event);
-        const x0 = xFn.invert(mouseX);
-        const i = bisectFan(presentRows, x0, 1);
-        const d0 = presentRows[Math.max(0, i - 1)];
-        const d1 = presentRows[Math.min(presentRows.length - 1, i)];
-        if (d0 == null) return d1;
-        if (d1 == null) return d0;
-        const x0n = Number(x0);
-        const t0 =
-          x.scalingFunction === 'time'
-            ? toDateTime(d0).getTime()
-            : Number((d0 as Record<string, unknown>)[x.key]);
-        const t1 =
-          x.scalingFunction === 'time'
-            ? toDateTime(d1).getTime()
-            : Number((d1 as Record<string, unknown>)[x.key]);
-        return x0n - t0 > t1 - x0n ? d1 : d0;
-      };
-
       g.append('rect')
         .attr('class', 'fan-hover')
         .attr('x', margin?.left ?? 0)
@@ -679,7 +673,7 @@ const AreaChart = <TData = any,>({
         .attr('fill', 'transparent')
         .attr('pointer-events', 'all')
         .on('mousemove', (event: MouseEvent) => {
-          const closest = closestFanDatum(event);
+          const closest = closestDatum(presentRows, event);
           if (closest !== undefined) {
             tooltipHandlers.current.onMouseOver(event, closest);
           }
@@ -713,35 +707,15 @@ const AreaChart = <TData = any,>({
           )
           .attr('clip-path', `url(#${clipId})`)
           .on('mousemove', (event: MouseEvent) => {
-            const [mouseX] = d3.pointer(event);
-            const x0 = xFn.invert(mouseX);
-
-            // Find closest data point
-            const bisect = d3.bisector((d: any) =>
-              x.scalingFunction === 'time'
-                ? toDateTime(d).getTime()
-                : Number(d[x.key])
-            ).left;
-
-            const i = bisect(data, x0, 1);
-            const d0 = data[i - 1];
-            const d1 = data[i];
-            const closestData =
-              Number(x0) -
-                (x.scalingFunction === 'time'
-                  ? toDateTime(d0).getTime()
-                  : Number((d0 as any)[x.key])) >
-              (x.scalingFunction === 'time'
-                ? toDateTime(d1).getTime()
-                : Number((d1 as any)[x.key])) -
-                Number(x0)
-                ? d1
-                : d0;
-
-            tooltipHandlers.current.onMouseOver(event, closestData);
+            const closest = closestDatum(data, event);
+            if (closest !== undefined) {
+              tooltipHandlers.current.onMouseOver(event, closest);
+            }
           })
           .on('mouseenter', (event: MouseEvent) => {
-            tooltipHandlers.current.onMouseOver(event, data[0]);
+            if (data[0] != null) {
+              tooltipHandlers.current.onMouseOver(event, data[0]);
+            }
           })
           .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());
       };

@@ -438,6 +438,7 @@ const AreaChart = <TData = any,>({
       x.scalingFunction === 'time'
         ? toDateTime(d).getTime()
         : Number((d as Record<string, unknown>)[x.key]);
+    const bisectX = d3.bisector(xValue).left;
 
     // Clamp to existing rows so bisector.left returning rows.length
     // (pointer past the last x, e.g. a pinned x.end) cannot read undefined.
@@ -448,7 +449,7 @@ const AreaChart = <TData = any,>({
       if (rows.length === 0) return undefined;
       const [mouseX] = d3.pointer(event);
       const x0 = xFn.invert(mouseX);
-      const i = d3.bisector(xValue).left(rows, x0, 1);
+      const i = bisectX(rows, x0, 1);
       const d0 = rows[Math.max(0, i - 1)];
       const d1 = rows[Math.min(rows.length - 1, i)];
       if (d0 == null) return d1;

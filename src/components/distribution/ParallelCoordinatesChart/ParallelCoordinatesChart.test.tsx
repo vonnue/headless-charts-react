@@ -585,6 +585,69 @@ describe('ParallelCoordinatesChart', () => {
     expect(document.body.innerHTML).not.toMatch(/NaN/);
   });
 
+  it('does not throw on a flat log axis at Number.MIN_VALUE, 1e-320, 1e-314, or Number.MAX_VALUE', () => {
+    for (const [id, v] of [
+      ['pc-log-min', Number.MIN_VALUE],
+      ['pc-log-1e-320', 1e-320],
+      ['pc-log-1e-314', 1e-314],
+      ['pc-log-max', Number.MAX_VALUE],
+    ] as const) {
+      const { unmount } = render(
+        <ParallelCoordinatesChart
+          id={id}
+          data={[
+            { a: 1, b: v },
+            { a: 3, b: v },
+          ]}
+          dimensions={['a', { key: 'b', type: 'log' }]}
+          style={STYLE}
+        />
+      );
+      expect(q('pc-axis')).toHaveLength(2);
+      expect(q('pc-line')).toHaveLength(2);
+      const logAxis = q('pc-axis').find((el) => el.getAttribute('data-key') === 'b');
+      expect(logAxis).toBeTruthy();
+      expect(logAxis!.querySelectorAll('.tick').length).toBeGreaterThan(0);
+      expect(document.body.innerHTML).not.toMatch(/NaN/);
+      unmount();
+    }
+  });
+
+  it('keeps tiny log pins exact: a row at 9e-302 is dropped from a 1e-302–2e-302 domain', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(
+      <ParallelCoordinatesChart
+        id='pc-log-pin-drop'
+        data={[
+          { a: 1, b: 1.5e-302 },
+          { a: 3, b: 9e-302 },
+        ]}
+        dimensions={['a', { key: 'b', type: 'log', start: 1e-302, end: 2e-302 }]}
+        missing='drop'
+        style={STYLE}
+      />
+    );
+    expect(q('pc-line').map((l) => l.getAttribute('data-index'))).toEqual(['0']);
+    expect(warnings(warn).some((m) => /outside its pinned domain/.test(m))).toBe(true);
+  });
+
+  it('renders an empty log dimension with distinct 1e-320 / 2e-320 pins without throwing', () => {
+    const { unmount } = render(
+      <ParallelCoordinatesChart
+        id='pc-log-empty-pins'
+        data={[{ a: 1 }, { a: 3 }]}
+        dimensions={['a', { key: 'b', type: 'log', start: 1e-320, end: 2e-320 }]}
+        style={STYLE}
+      />
+    );
+    expect(q('pc-axis')).toHaveLength(2);
+    const logAxis = q('pc-axis').find((el) => el.getAttribute('data-key') === 'b');
+    expect(logAxis).toBeTruthy();
+    expect(logAxis!.querySelectorAll('.tick').length).toBeGreaterThan(0);
+    expect(document.body.innerHTML).not.toMatch(/NaN/);
+    unmount();
+  });
+
   it('18: an unknown dimension key still renders an axis, treats all its values as missing, and warns once naming the key; duplicate keys: the first wins, with one warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { unmount } = render(

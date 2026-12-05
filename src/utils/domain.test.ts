@@ -1,3 +1,4 @@
+import { scaleLog } from 'd3-scale';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,9 +7,19 @@ import {
   niceDomain,
   pinnedEnd,
   pinnedStart,
+  logTickValues,
   resolveBound,
   zeroSpread,
 } from './domain';
+
+const assertLogTicks = (domain: [number, number]) => {
+  const ticks = logTickValues(domain[0], domain[1]);
+  expect(ticks.length).toBeGreaterThan(0);
+  ticks.forEach((t) => {
+    expect(Number.isFinite(t)).toBe(true);
+    expect(t).not.toBe(0);
+  });
+};
 
 describe('domain bound helpers', () => {
   it('isFiniteNumber accepts finite numbers only', () => {
@@ -90,6 +101,58 @@ describe('zeroSpread', () => {
     expect(lo).toBeLessThan(hi);
     expect([lo, hi]).toEqual([Number.MAX_VALUE / 10, Number.MAX_VALUE]);
   });
+
+  it('uses one-sided log padding when v / 10 underflows to 0', () => {
+    const assertOneSided = (v: number) => {
+      const domain = zeroSpread(v, 'log');
+      expect(Number.isFinite(domain[0])).toBe(true);
+      expect(Number.isFinite(domain[1])).toBe(true);
+      expect(domain[0]).toBeGreaterThan(0);
+      expect(domain[1]).toBeGreaterThan(0);
+      expect(domain[0]).toBeLessThan(domain[1]);
+      expect(domain).toEqual([v, v * 10]);
+      expect(logTickValues(domain[0], domain[1])).toEqual(domain);
+    };
+    assertOneSided(Number.MIN_VALUE);
+    assertOneSided(Number.MIN_VALUE * 2);
+  });
+
+  it('keeps two-sided log padding when v / 10 is still positive', () => {
+    const v = Number.MIN_VALUE * 10;
+    const [lo, hi] = zeroSpread(v, 'log');
+    expect(lo).toBeGreaterThan(0);
+    expect(hi).toBeGreaterThan(0);
+    expect(lo).toBeLessThan(hi);
+    expect([lo, hi]).toEqual([v / 10, v * 10]);
+    assertLogTicks([lo, hi]);
+  });
+
+  it('keeps a 1e-320 log pad exact; logTickValues falls back to the endpoints', () => {
+    const domain = zeroSpread(1e-320, 'log');
+    expect(domain).toEqual([1e-321, 1e-319]);
+    expect(logTickValues(domain[0], domain[1])).toEqual(domain);
+  });
+
+  it('pads a negative log value and stays finite and non-zero at negative extremes', () => {
+    expect(zeroSpread(-10, 'log')).toEqual([-100, -1]);
+
+    const [minLo, minHi] = zeroSpread(-Number.MIN_VALUE, 'log');
+    expect(Number.isFinite(minLo)).toBe(true);
+    expect(Number.isFinite(minHi)).toBe(true);
+    expect(minLo).not.toBe(0);
+    expect(minHi).not.toBe(0);
+    expect(minLo).toBeLessThan(minHi);
+    expect([minLo, minHi]).toEqual([-Number.MIN_VALUE * 10, -Number.MIN_VALUE]);
+    expect(logTickValues(minLo, minHi)).toEqual([minLo, minHi]);
+
+    const [maxLo, maxHi] = zeroSpread(-Number.MAX_VALUE, 'log');
+    expect(Number.isFinite(maxLo)).toBe(true);
+    expect(Number.isFinite(maxHi)).toBe(true);
+    expect(maxLo).not.toBe(0);
+    expect(maxHi).not.toBe(0);
+    expect(maxLo).toBeLessThan(maxHi);
+    expect([maxLo, maxHi]).toEqual([-Number.MAX_VALUE, -Number.MAX_VALUE / 10]);
+  });
 });
 
 describe('niceDomain', () => {
@@ -169,5 +232,116 @@ describe('niceDomain', () => {
       niceDomain(1, 2, { start: -Number.MAX_VALUE, end: -Number.MAX_VALUE }),
       zeroSpread(-Number.MAX_VALUE),
     );
+  });
+
+  it('keeps log bounds finite and positive for a flat extent or equal pins at Number.MIN_VALUE', () => {
+    const expected = zeroSpread(Number.MIN_VALUE, 'log');
+    const assertMatch = (actual: [number, number]) => {
+      expect(Number.isFinite(actual[0])).toBe(true);
+      expect(Number.isFinite(actual[1])).toBe(true);
+      expect(actual[0]).toBeGreaterThan(0);
+      expect(actual[1]).toBeGreaterThan(0);
+      expect(actual[0]).toBeLessThan(actual[1]);
+      expect(actual).toEqual(expected);
+    };
+    assertMatch(niceDomain(Number.MIN_VALUE, Number.MIN_VALUE, { scale: 'log' }));
+    assertMatch(
+      niceDomain(1, 2, { start: Number.MIN_VALUE, end: Number.MIN_VALUE, scale: 'log' }),
+    );
+  });
+
+  it('keeps a niced log domain finite, positive, and distinct at numeric extremes', () => {
+    const assertUsable = (lo: number, hi: number, expected: [number, number]) => {
+      const domain = niceDomain(lo, hi, { scale: 'log' });
+      expect(Number.isFinite(domain[0])).toBe(true);
+      expect(Number.isFinite(domain[1])).toBe(true);
+      expect(domain[0]).toBeGreaterThan(0);
+      expect(domain[1]).toBeGreaterThan(0);
+      expect(domain[0]).toBeLessThan(domain[1]);
+      expect(domain).toEqual(expected);
+      const y = scaleLog().domain(domain).range([0, 100]);
+      const a = y(lo);
+      const b = y(hi);
+      expect(Number.isFinite(a)).toBe(true);
+      expect(Number.isFinite(b)).toBe(true);
+      expect(a).not.toBe(b);
+      assertLogTicks(domain);
+    };
+
+    // .nice() would otherwise expand the upper end to Infinity.
+    assertUsable(1e308, Number.MAX_VALUE, [1e308, Number.MAX_VALUE]);
+    assertUsable(1e307, Number.MAX_VALUE, [1e307, Number.MAX_VALUE]);
+    assertUsable(Number.MAX_VALUE / 10, Number.MAX_VALUE, [1e307, Number.MAX_VALUE]);
+    // Nearby span that .nice() can complete without overflowing stays niced.
+    assertUsable(1e307, 1e308, [1e307, 1e308]);
+    // .nice() would otherwise expand the lower end to 0.
+    assertUsable(Number.MIN_VALUE, Number.MIN_VALUE * 10, [Number.MIN_VALUE, 1e-322]);
+    assertUsable(Number.MIN_VALUE, 1e-300, [Number.MIN_VALUE, 1e-300]);
+    const flatTiny = niceDomain(1e-320, 1e-320, { scale: 'log' });
+    expect(flatTiny).toEqual(zeroSpread(1e-320, 'log'));
+    assertLogTicks(flatTiny);
+  });
+
+  it('nices and pads strictly-negative log domains, including numeric extremes', () => {
+    expect(niceDomain(-10, -10, { scale: 'log' })).toEqual([-100, -1]);
+    expect(niceDomain(-80, -2, { scale: 'log' })).toEqual([-100, -1]);
+
+    const flatMin = niceDomain(-Number.MIN_VALUE, -Number.MIN_VALUE, { scale: 'log' });
+    expect(flatMin).toEqual(zeroSpread(-Number.MIN_VALUE, 'log'));
+    expect(Number.isFinite(flatMin[0])).toBe(true);
+    expect(Number.isFinite(flatMin[1])).toBe(true);
+    expect(flatMin[0]).not.toBe(0);
+    expect(flatMin[1]).not.toBe(0);
+    expect(flatMin[0]).toBeLessThan(flatMin[1]);
+
+    const domain = niceDomain(-Number.MAX_VALUE, -1e308, { scale: 'log' });
+    expect(Number.isFinite(domain[0])).toBe(true);
+    expect(Number.isFinite(domain[1])).toBe(true);
+    expect(domain[0]).not.toBe(0);
+    expect(domain[1]).not.toBe(0);
+    expect(domain[0]).toBeLessThan(domain[1]);
+    expect(domain).toEqual([-Number.MAX_VALUE, -1e308]);
+    const y = scaleLog().domain(domain).range([0, 100]);
+    const a = y(-Number.MAX_VALUE);
+    const b = y(-1e308);
+    expect(Number.isFinite(a)).toBe(true);
+    expect(Number.isFinite(b)).toBe(true);
+    expect(a).not.toBe(b);
+  });
+
+  it('logTickValues does not throw, and does not widen the domain, from 1e-323 through 1e-300', () => {
+    for (let e = -323; e <= -300; e++) {
+      const v = 10 ** e;
+      const flat = zeroSpread(v, 'log');
+      expect(flat[0]).not.toBe(0);
+      expect(flat[1]).not.toBe(0);
+      expect(flat[0]).toBeLessThan(flat[1]);
+      expect(Math.max(Math.abs(flat[0]), Math.abs(flat[1]))).toBe(v * 10);
+      assertLogTicks(flat);
+      if (Number.isFinite(3 * v)) {
+        const niced = niceDomain(v, 3 * v, { scale: 'log' });
+        expect(niced[0]).toBeLessThan(niced[1]);
+        assertLogTicks(niced);
+      }
+
+      const nFlat = zeroSpread(-v, 'log');
+      expect(nFlat[0]).not.toBe(0);
+      expect(nFlat[1]).not.toBe(0);
+      expect(nFlat[0]).toBeLessThan(nFlat[1]);
+      assertLogTicks(nFlat);
+      if (Number.isFinite(3 * v)) {
+        const nNiced = niceDomain(-3 * v, -v, { scale: 'log' });
+        expect(nNiced[0]).toBeLessThan(nNiced[1]);
+        assertLogTicks(nNiced);
+      }
+    }
+  });
+
+  it('logTickValues falls back to the endpoints when scaleLog().ticks() would throw', () => {
+    const lo = 1e-320;
+    const hi = 2e-320;
+    expect(() => scaleLog().domain([lo, hi]).ticks()).toThrow(RangeError);
+    expect(logTickValues(lo, hi)).toEqual([lo, hi]);
+    expect(logTickValues(1, 100)).toEqual(scaleLog().domain([1, 100]).ticks());
   });
 });

@@ -51,6 +51,27 @@ export const clampToDomain = (
 /** Axis scale type for {@link niceDomain}. */
 export type NiceScale = 'linear' | 'log';
 
+/** Finite, and non-zero on a log scale (0 is not a valid log bound). */
+const isUsableBound = (n: number, scale: NiceScale): boolean =>
+  Number.isFinite(n) && (scale !== 'log' || n !== 0);
+
+/**
+ * Tick values for a log domain. `scaleLog().ticks()` throws
+ * `RangeError: Invalid array length` on very small spans: d3 falls back to
+ * linear `ticks(lo, hi, n)`, and `tickIncrement` overflows. The scale
+ * domain itself is left unchanged (so pins and row filters stay exact);
+ * on throw, or if ticks are empty, the endpoints are used instead.
+ */
+export const logTickValues = (lo: number, hi: number, count?: number): number[] => {
+  try {
+    const ticks = scaleLog().domain([lo, hi]).ticks(count);
+    if (ticks.length > 0) return ticks;
+  } catch {
+    // linear tick fallback overflow
+  }
+  return lo === hi ? [lo] : [lo, hi];
+};
+
 /**
  * Domain around a single value `v`, so an axis is never zero-width:
  * linear `[v - 1, v + 1]`, log `[v / 10, v * 10]`.
@@ -59,9 +80,11 @@ export type NiceScale = 'linear' | 'log';
  * linear padding uses `0.1 * |v|` so both ends stay distinct. Normal
  * values, `0`, and typical negatives still get `[v - 1, v + 1]`.
  *
- * If a padded end overflows to `±Infinity` (e.g. `±Number.MAX_VALUE`),
- * that end stays at `v` (one-sided padding) so both bounds remain finite
- * and `lo < hi`.
+ * If a padded end is unusable — not finite (e.g. `±Number.MAX_VALUE`
+ * overflowing to `±Infinity`) or, on a log scale, zero
+ * (`Number.MIN_VALUE / 10` underflowing to `0`) — that end stays at
+ * `v` (one-sided padding) so both bounds remain finite, `lo < hi`,
+ * and a log domain stays non-zero.
  */
 export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, number] => {
   let rawLo: number;
@@ -77,8 +100,8 @@ export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, num
     rawLo = v - pad;
     rawHi = v + pad;
   }
-  let lo = Number.isFinite(rawLo) ? rawLo : v;
-  let hi = Number.isFinite(rawHi) ? rawHi : v;
+  let lo = isUsableBound(rawLo, scale) ? rawLo : v;
+  let hi = isUsableBound(rawHi, scale) ? rawHi : v;
   if (lo > hi) [lo, hi] = [hi, lo];
   return [lo, hi];
 };
@@ -87,7 +110,9 @@ export const zeroSpread = (v: number, scale: NiceScale = 'linear'): [number, num
  * The "nice the data extent, then pin" domain.
  *
  * 1. `lo === hi` -> {@link zeroSpread}; otherwise the extent is niced on a
- *    linear or log scale.
+ *    linear or log scale. If a niced end is unusable (not finite, or zero
+ *    on a log scale — e.g. `scaleLog().nice()` yielding `Infinity` or `0`
+ *    at numeric extremes), that end falls back to the input extent.
  * 2. Finite `start` / `end` pins replace that end ({@link resolveBound}).
  * 3. If the pins leave `lo === hi`, the result gets {@link zeroSpread} too.
  *
@@ -100,13 +125,19 @@ export const niceDomain = (
   options: { start?: unknown; end?: unknown; scale?: NiceScale } = {}
 ): [number, number] => {
   const { start, end, scale = 'linear' } = options;
-  const niced: [number, number] =
-    lo === hi
-      ? zeroSpread(lo, scale)
-      : ((scale === 'log' ? scaleLog() : scaleLinear())
-          .domain([lo, hi])
-          .nice()
-          .domain() as [number, number]);
+  let niced: [number, number];
+  if (lo === hi) {
+    niced = zeroSpread(lo, scale);
+  } else {
+    const raw = (scale === 'log' ? scaleLog() : scaleLinear())
+      .domain([lo, hi])
+      .nice()
+      .domain() as [number, number];
+    niced = [
+      isUsableBound(raw[0], scale) ? raw[0] : lo,
+      isUsableBound(raw[1], scale) ? raw[1] : hi,
+    ];
+  }
   const dLo = resolveBound(start, niced[0]);
   const dHi = resolveBound(end, niced[1]);
   return dLo === dHi ? zeroSpread(dLo, scale) : [dLo, dHi];

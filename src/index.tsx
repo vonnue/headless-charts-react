@@ -104,6 +104,8 @@ export { default as RangePlot } from '@/components/ranges/RangePlot';
 export { default as ViolinChart } from '@/components/ranges/ViolinChart';
 export type { ViolinChartProps, ViolinDatum } from '@/components/ranges/ViolinChart';
 
+export { default as BeeswarmChart } from '@/components/distribution/BeeswarmChart';
+export type { BeeswarmChartProps, BeeswarmDatum } from '@/components/distribution/BeeswarmChart';
 export { default as ScatterPlot } from '@/components/distribution/ScatterPlot';
 export { default as PieChart } from '@/components/distribution/PieChart';
 export { default as WaffleChart } from '@/components/distribution/WaffleChart';

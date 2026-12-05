@@ -18,11 +18,12 @@ import {
   TooltipConfig,
 } from '@/types';
 import { timeFormat, utcFormat } from 'd3-time-format';
-import { isFiniteNumber } from '@/utils/domain';
+import { isFiniteNumber, niceDomain, pinnedEnd, pinnedStart } from '@/utils/domain';
+import { resolveDrawing } from '@/utils/drawing';
 import { createTimeScale, isUtcTime, makeDateParser } from '@/utils/timeScale';
 import { tooltipRows } from '@/utils/tooltipRows';
 import useTooltip from '@/hooks/useTooltip';
-import { area } from 'd3-shape';
+import { area, line } from 'd3-shape';
 import { chartClassName } from '@/utils';
 import { twMerge } from 'tailwind-merge';
 import { zoom } from 'd3-zoom';
@@ -34,12 +35,38 @@ import useChartSize from '@/hooks/useChartSize';
  * Props for AreaChart.
  *
  * Performance: the chart redraws whenever `data`, `x`, `y`, `stacking`,
- * `padding`, `margin` or `zooming` change by reference. Hoist these config
+ * `bands`, `drawing`, `padding`, `margin` or `zooming` change by reference. Hoist these config
  * objects and arrays to module scope or wrap them in `useMemo`; inline
  * literals (e.g. `x={{ key: 'year' }}`) are new on every parent render, so the
  * chart is torn down and redrawn each time, which resets the zoom. `className`,
  * `style` and the tooltip callbacks do not trigger a redraw.
  */
+/**
+ * One forecast / uncertainty band on an AreaChart fan chart.
+ *
+ * Bands are painted in array order: the first entry is the outermost
+ * (drawn first, underneath), and later entries sit on top. Put the
+ * widest interval first (for example 90%, then 50%) so the inner band
+ * stays visible. Every band shares the chart's `x` and is drawn under
+ * the central series line (`y`).
+ *
+ * A point is skipped when either edge is missing or non-finite, or when
+ * `low > high`. A band with no valid points is not drawn.
+ */
+export interface AreaBandConfig {
+  /** Data key for the lower edge of the band. */
+  low: string;
+  /** Data key for the upper edge of the band. */
+  high: string;
+  /** CSS class for the band fill, typically a `text-*` colour. */
+  className?: string;
+  /**
+   * Label used in the default tooltip (for example `"90%"`). Falls back
+   * to `` `${low}–${high}` `` when omitted.
+   */
+  label?: string;
+}
+
 export interface AreaChartProps<TData = any> extends ChartProps<TData> {
   data: TData[];
   id: string;
@@ -49,6 +76,15 @@ export interface AreaChartProps<TData = any> extends ChartProps<TData> {
   stacking?: {
     type?: 'normal' | '100%' | 'streamgraph' | 'diverging';
   };
+  /**
+   * Forecast / uncertainty bands around the central series (`y`). When
+   * this array is present and non-empty, AreaChart draws a fan chart:
+   * each entry is a `low`–`high` area that shares `x`, painted in array
+   * order (outermost first), with every `y` series drawn as a line on
+   * top. `stacking` is ignored in this mode. Omit the prop, or pass an
+   * empty array, for the usual stacked-area behaviour.
+   */
+  bands?: AreaBandConfig[];
 
   padding?: {
     top?: number;
@@ -105,6 +141,9 @@ const DEFAULT_STYLE = {};
  *   becomes 0–100% of the period total.
  * - Diverging area chart — Set `stacking={{ type: "diverging" }}`. Series
  *   order is reversed so positive and negative stacks mirror each other.
+ * - Fan chart — Set `bands` to an array of `{ low, high, className?, label?
+ *   }`, outermost first. The central series in `y` is drawn as a line on top
+ *   of the bands. Stacking is ignored.
  * - Time-scaled area chart — Set `x.scalingFunction: "time"` with
  *   `x.time.format`, or `x.time.isISO` for ISO strings. ISO dates are read,
  *   placed and labelled in UTC by default, so calendar days (`2025-01-31`)
@@ -177,6 +216,21 @@ const DEFAULT_STYLE = {};
  * />
  * ```
  *
+ * @example Fan chart
+ * ```tsx
+ * <AreaChart
+ *   id="forecast-fan"
+ *   className="w-full h-64"
+ *   data={data}
+ *   x={{ key: 'year' }}
+ *   y={[{ key: 'median', className: 'text-blue-800' }]}
+ *   bands={[
+ *     { low: 'p05', high: 'p95', className: 'text-blue-200', label: '90%' },
+ *     { low: 'p25', high: 'p75', className: 'text-blue-400', label: '50%' },
+ *   ]}
+ * />
+ * ```
+ *
  * @example Time-scaled area chart
  * ```tsx
  * <AreaChart
@@ -202,7 +256,9 @@ const AreaChart = <TData = any,>({
   x,
   y,
   stacking = DEFAULT_STACKING,
+  bands,
   tooltip,
+  drawing,
 
   padding = DEFAULT_PADDING,
   margin = DEFAULT_MARGIN,
@@ -234,9 +290,19 @@ const AreaChart = <TData = any,>({
         x.scalingFunction === 'time'
           ? formatDate(parseDate(d[x.key]) as Date)
           : d[x.key];
+      const bandRows =
+        bands?.map((band) => {
+          const lo = d?.[band.low];
+          const hi = d?.[band.high];
+          if (!isFiniteNumber(lo) || !isFiniteNumber(hi) || lo > hi) {
+            return false as const;
+          }
+          return [band.label ?? `${band.low}–${band.high}`, `${lo}–${hi}`] as const;
+        }) ?? [];
       return tooltipRows([
         `${xValue}`,
         ...y.map((column) => [column.key, d[column.key]] as const),
+        ...bandRows,
       ]);
     },
   });
@@ -261,14 +327,16 @@ const AreaChart = <TData = any,>({
     const svg = select(`#${id}`);
     // Clear svg; zoom listeners live on the svg and survive the remove().
     svg.on('.zoom', null);
-    svg.selectAll('*').remove();
+    svg.selectAll('*').interrupt().remove();
 
 
     const g = svg.append('g');
 
+    const chartId = String(id).replace(/[^A-Za-z0-9_-]+/g, '_');
+    const clipId = `${chartId}-clip`;
     svg
       .append('clipPath')
-      .attr('id', 'clip')
+      .attr('id', clipId)
       .append('rect')
       .attr('x', margin?.left ?? 0)
       .attr('y', (margin?.top ?? 0) - (padding?.top ?? 0))
@@ -282,6 +350,23 @@ const AreaChart = <TData = any,>({
       .attr('height', height - (margin?.top ?? 0) - (margin?.bottom ?? 0));
 
     const toDateTime = (d: any): Date => parseDate(d[x.key]) as Date;
+
+    // Valid x for drawing and hover: a readable date on a time axis, or a
+    // finite number otherwise. Invalid / malformed values break the segment
+    // and are left out of the hover index, so paths stay finite and
+    // bisector never calls getTime() on null.
+    const isValidX = (d: TData | undefined): d is TData => {
+      if (d == null) return false;
+      if (x.scalingFunction === 'time') {
+        const date = parseDate((d as Record<string, unknown>)[x.key]);
+        return date instanceof Date && Number.isFinite(date.getTime());
+      }
+      const v = (d as Record<string, unknown>)[x.key];
+      return (
+        (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) &&
+        Number.isFinite(Number(v))
+      );
+    };
 
     const xFn =
       x.scalingFunction === 'time' ? createTimeScale(x) : scaleLinear();
@@ -304,10 +389,12 @@ const AreaChart = <TData = any,>({
           x.scalingFunction === 'time'
             ? d3Extent(mapPresent((d) => toDateTime(d)))
             : d3Extent(
-                mapPresent((d) =>
-                  // @ts-ignore
-                  x.convert ? x.convert(d) : d[x.key]
-                )
+                mapPresent((d) => {
+                  if (!isValidX(d)) return undefined;
+                  return x.convert
+                    ? x.convert(d)
+                    : Number((d as Record<string, unknown>)[x.key]);
+                })
               );
       }
       xFunction.domain([
@@ -341,28 +428,131 @@ const AreaChart = <TData = any,>({
       className: 'axis--x axis',
     });
 
-    const stackerFn = stack().keys(y.map((column) => column.key));
+    const isFan = Array.isArray(bands) && bands.length > 0;
+    const presentRows = isFan
+      ? Array.from(mapPresent((d) => d)).filter(isValidX)
+      : [];
+    const { duration, delay } = resolveDrawing(drawing);
 
-    stacking?.type === '100%' && stackerFn.offset(stackOffsetExpand);
+    const xValue = (d: TData) =>
+      x.scalingFunction === 'time'
+        ? toDateTime(d).getTime()
+        : Number((d as Record<string, unknown>)[x.key]);
+    const bisectX = d3.bisector(xValue).left;
 
-    stacking?.type === 'streamgraph' &&
-      stackerFn.offset(stackOffsetWiggle).order(stackOrderInsideOut);
+    // Clamp to existing rows so bisector.left returning rows.length
+    // (pointer past the last x, e.g. a pinned x.end) cannot read undefined.
+    const closestDatum = (
+      rows: readonly TData[],
+      event: MouseEvent
+    ): TData | undefined => {
+      if (rows.length === 0) return undefined;
+      const [mouseX] = d3.pointer(event);
+      const x0 = xFn.invert(mouseX);
+      const i = bisectX(rows, x0, 1);
+      const d0 = rows[Math.max(0, i - 1)];
+      const d1 = rows[Math.min(rows.length - 1, i)];
+      if (d0 == null) return d1;
+      if (d1 == null) return d0;
+      const x0n = Number(x0);
+      return x0n - xValue(d0) > xValue(d1) - x0n ? d1 : d0;
+    };
 
-    stacking?.type === 'diverging' &&
-      stackerFn.offset(stackOffsetDiverging).order(stackOrderReverse);
+    const finiteValue = (value: unknown): number | undefined =>
+      isFiniteNumber(value) ? value : undefined;
 
-    const dataStacked = stackerFn(data as Iterable<{ [key: string]: number }>);
+    const isValidBandPoint = (
+      d: TData | undefined,
+      band: AreaBandConfig
+    ): boolean => {
+      if (d == null) return false;
+      const row = d as Record<string, unknown>;
+      const lo = finiteValue(row[band.low]);
+      const hi = finiteValue(row[band.high]);
+      return isValidX(d) && lo !== undefined && hi !== undefined && lo <= hi;
+    };
 
-    const yFn = scaleLinear()
+    const yRange = [
+      height - (margin?.bottom ?? 0) - (padding?.bottom ?? 0),
+      (margin?.top ?? 0) + (padding?.top ?? 0),
+    ];
+
+    let yDomain: [number, number];
+    let dataStacked: ReturnType<ReturnType<typeof stack>> | undefined;
+
+    if (isFan) {
+      const yStartPin = pinnedStart(y.map((column) => column.start));
+      const yEndPin = pinnedEnd(y.map((column) => column.end));
+      const bothPinned = yStartPin !== undefined && yEndPin !== undefined;
+
+      let dataMin = 0;
+      let dataMax = 0;
+      // When both ends are pinned, skip the data walk (same as setDefaultXDomain).
+      if (!bothPinned) {
+        const mins: number[] = [];
+        const maxes: number[] = [];
+        const pushExtent = (values: Iterable<number>) => {
+          const [lo, hi] = d3Extent(values);
+          if (isFiniteNumber(lo)) mins.push(lo);
+          if (isFiniteNumber(hi)) maxes.push(hi);
+        };
+
+        for (const column of y) {
+          pushExtent(
+            (function* () {
+              for (const d of presentRows) {
+                const value = finiteValue((d as Record<string, unknown>)[column.key]);
+                if (value !== undefined) yield value;
+              }
+            })()
+          );
+        }
+
+        for (const band of bands) {
+          pushExtent(
+            (function* () {
+              for (const d of presentRows) {
+                const row = d as Record<string, unknown>;
+                const lo = finiteValue(row[band.low]);
+                const hi = finiteValue(row[band.high]);
+                if (lo === undefined || hi === undefined || lo > hi) continue;
+                yield lo;
+                yield hi;
+              }
+            })()
+          );
+        }
+
+        dataMin = mins.length ? (min(mins) ?? 0) : 0;
+        dataMax = maxes.length ? (max(maxes) ?? 0) : 0;
+      }
+
+      yDomain = niceDomain(
+        bothPinned ? yStartPin : dataMin,
+        bothPinned ? yEndPin : dataMax,
+        { start: yStartPin, end: yEndPin }
+      );
+    } else {
+      const stackerFn = stack().keys(y.map((column) => column.key));
+
+      stacking?.type === '100%' && stackerFn.offset(stackOffsetExpand);
+
+      stacking?.type === 'streamgraph' &&
+        stackerFn.offset(stackOffsetWiggle).order(stackOrderInsideOut);
+
+      stacking?.type === 'diverging' &&
+        stackerFn.offset(stackOffsetDiverging).order(stackOrderReverse);
+
+      dataStacked = stackerFn(data as Iterable<{ [key: string]: number }>);
+
       // @ts-ignore
-      .domain([
+      yDomain = [
         min(dataStacked, (d) => min(d, (d) => d[0])) ?? 0,
         max(dataStacked, (d) => max(d, (d) => d[1])) ?? 0,
-      ])
-      .range([
-        height - (margin?.bottom ?? 0) - (padding?.bottom ?? 0),
-        (margin?.top ?? 0) + (padding?.top ?? 0),
-      ]);
+      ];
+    }
+
+    const yFn = scaleLinear().domain(yDomain).range(yRange);
 
     // Get combined Y-axis label from series
     const yLabels = y
@@ -370,85 +560,168 @@ const AreaChart = <TData = any,>({
       .filter(Boolean)
       .join(', ');
 
-    // Draw Y-axis using shared utility
-    drawAxis({
-      g,
-      scale: yFn,
-      config: {
-        key: y[0].key,
-        axis: {
-          location: 'left',
-          ticks: y[0].axis?.ticks || 5,
+    // Draw Y-axis using shared utility. y={[]} is legal; skip the axis
+    // rather than reading y[0].
+    if (y.length > 0) {
+      drawAxis({
+        g,
+        scale: yFn,
+        config: {
+          key: y[0].key,
+          axis: {
+            location: 'left',
+            ticks: y[0].axis?.ticks || 5,
+          },
         },
-      },
-      dimensions: { width, height },
-      margin,
-      padding,
-      orientation: 'vertical',
-      labelText: yLabels || undefined,
-      className: 'axis--y axis',
-    });
+        dimensions: { width, height },
+        margin,
+        padding,
+        orientation: 'vertical',
+        labelText: yLabels || undefined,
+        className: 'axis--y axis',
+      });
+    }
 
-    const areaFn = area()
-      .x((d: any) =>
-        x.scalingFunction === 'time'
-          ? xFn(toDateTime(d.data))
-          : xFn(d.data[x.key])
-      )
-      .y0((d: any) => yFn(d[0]))
-      .y1((d: any) => yFn(d[1]));
+    const xPos = (d: TData) =>
+      x.scalingFunction === 'time'
+        ? xFn(toDateTime(d))
+        : xFn((d as Record<string, number>)[x.key]);
 
-    const areaG = g.append('g').attr('class', 'area');
+    let redraw: () => void;
 
-    const redraw = () => {
-      areaG
-        .selectAll('path')
-        .data(dataStacked)
-        .join('path')
-        // @ts-ignore
-        .attr('d', areaFn)
-        .attr('class', (d: any, i) =>
-          twMerge(
-            'fill-current stroke-1 [fill-opacity:50%]',
-            y[i].className,
-            d?.className || ''
+    if (isFan) {
+      const fanG = g.append('g').attr('class', 'fan');
+      const bandG = fanG.append('g').attr('class', 'bands');
+      const seriesG = fanG.append('g').attr('class', 'series');
+
+      const drawableBands = bands.filter((band) =>
+        presentRows.some((d) => isValidBandPoint(d, band))
+      );
+
+      redraw = () => {
+        bandG
+          .selectAll('path')
+          .data(drawableBands)
+          .join('path')
+          .attr('d', (band) => {
+            const bandArea = area<TData>()
+              .x((d) => xPos(d))
+              .y0((d) => yFn(finiteValue((d as Record<string, unknown>)[band.low]) as number))
+              .y1((d) => yFn(finiteValue((d as Record<string, unknown>)[band.high]) as number))
+              .defined((d) => isValidBandPoint(d, band));
+            return bandArea(data) ?? null;
+          })
+          .attr('class', (band) =>
+            twMerge('fill-current stroke-none [fill-opacity:35%]', band.className)
           )
+          .attr('clip-path', `url(#${clipId})`)
+          .attr('data-label', (band) => band.label ?? `${band.low}–${band.high}`);
+
+        seriesG
+          .selectAll('path')
+          .data(y)
+          .join('path')
+          .attr('class', (column) =>
+            twMerge('series-line stroke-current fill-none', column.className)
+          )
+          .attr('d', (column) => {
+            const seriesLine = line<TData>()
+              .x((d) => xPos(d))
+              .y((d) => yFn(finiteValue((d as Record<string, unknown>)[column.key]) as number))
+              .defined(
+                (d) =>
+                  isValidX(d) &&
+                  finiteValue((d as Record<string, unknown>)[column.key]) !==
+                    undefined
+              );
+            return seriesLine(data) ?? null;
+          })
+          .attr('clip-path', `url(#${clipId})`);
+      };
+
+      redraw();
+
+      if (duration) {
+        const revealId = `${chartId}-fan-reveal`;
+        const xLeft = (margin?.left ?? 0) + (padding?.left ?? 0);
+        const xRight = width - (margin?.right ?? 0) - (padding?.right ?? 0);
+        g.append('clipPath')
+          .attr('id', revealId)
+          .append('rect')
+          .attr('x', xLeft)
+          .attr('y', 0)
+          .attr('width', 0)
+          .attr('height', height)
+          .transition()
+          .delay(delay)
+          .duration(duration)
+          .attr('width', Math.max(0, xRight - xLeft));
+        fanG.attr('clip-path', `url(#${revealId})`);
+      }
+
+      g.append('rect')
+        .attr('class', 'fan-hover')
+        .attr('x', margin?.left ?? 0)
+        .attr('y', margin?.top ?? 0)
+        .attr(
+          'width',
+          Math.max(0, width - (margin?.left ?? 0) - (margin?.right ?? 0))
         )
-        .attr('clip-path', 'url(#clip)')
+        .attr(
+          'height',
+          Math.max(0, height - (margin?.top ?? 0) - (margin?.bottom ?? 0))
+        )
+        .attr('fill', 'transparent')
+        .attr('pointer-events', 'all')
         .on('mousemove', (event: MouseEvent) => {
-          const [mouseX] = d3.pointer(event);
-          const x0 = xFn.invert(mouseX);
-
-          // Find closest data point
-          const bisect = d3.bisector((d: any) =>
-            x.scalingFunction === 'time'
-              ? toDateTime(d).getTime()
-              : Number(d[x.key])
-          ).left;
-
-          const i = bisect(data, x0, 1);
-          const d0 = data[i - 1];
-          const d1 = data[i];
-          const closestData =
-            Number(x0) -
-              (x.scalingFunction === 'time'
-                ? toDateTime(d0).getTime()
-                : Number((d0 as any)[x.key])) >
-            (x.scalingFunction === 'time'
-              ? toDateTime(d1).getTime()
-              : Number((d1 as any)[x.key])) -
-              Number(x0)
-              ? d1
-              : d0;
-
-          tooltipHandlers.current.onMouseOver(event, closestData);
-        })
-        .on('mouseenter', (event: MouseEvent) => {
-          tooltipHandlers.current.onMouseOver(event, data[0]);
+          const closest = closestDatum(presentRows, event);
+          if (closest !== undefined) {
+            tooltipHandlers.current.onMouseOver(event, closest);
+          }
         })
         .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());
-    };
-    redraw();
+    } else {
+      const areaFn = area()
+        .x((d: any) =>
+          x.scalingFunction === 'time'
+            ? xFn(toDateTime(d.data))
+            : xFn(d.data[x.key])
+        )
+        .y0((d: any) => yFn(d[0]))
+        .y1((d: any) => yFn(d[1]));
+
+      const areaG = g.append('g').attr('class', 'area');
+
+      redraw = () => {
+        areaG
+          .selectAll('path')
+          .data(dataStacked!)
+          .join('path')
+          // @ts-ignore
+          .attr('d', areaFn)
+          .attr('class', (d: any, i) =>
+            twMerge(
+              'fill-current stroke-1 [fill-opacity:50%]',
+              y[i].className,
+              d?.className || ''
+            )
+          )
+          .attr('clip-path', `url(#${clipId})`)
+          .on('mousemove', (event: MouseEvent) => {
+            const closest = closestDatum(data, event);
+            if (closest !== undefined) {
+              tooltipHandlers.current.onMouseOver(event, closest);
+            }
+          })
+          .on('mouseenter', (event: MouseEvent) => {
+            if (data[0] != null) {
+              tooltipHandlers.current.onMouseOver(event, data[0]);
+            }
+          })
+          .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());
+      };
+      redraw();
+    }
 
     const extent = [
       [margin?.left ?? 0, margin?.top ?? 0],
@@ -479,7 +752,7 @@ const AreaChart = <TData = any,>({
       }
       svg.call(zoomFunc);
     }
-  }, [width, height, id, data, x, y, stacking, padding, margin, zooming, parseDate]);
+  }, [width, height, id, data, x, y, stacking, bands, drawing, padding, margin, zooming, parseDate]);
 
   useEffect(() => {
     if (!measured) return;

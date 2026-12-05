@@ -305,6 +305,27 @@ describe('AreaChart tooltip lifecycle', () => {
     expect(el?.isConnected).toBe(true);
     expect(el?.innerHTML).not.toBe('');
   });
+
+  it('does not throw when hovering past the last x with a pinned x.end (#133)', () => {
+    render(
+      <AreaChart
+        id="area-hover-past-end"
+        data={TIP_DATA}
+        x={{ key: 'year', start: 2020, end: 2030 }}
+        y={TIP_Y}
+        tooltip={TIP}
+        style={TIP_S}
+      />
+    );
+    const path = document.querySelector('#area-hover-past-end .area path');
+    expect(path).toBeTruthy();
+    expect(() =>
+      fireEvent.mouseMove(path!, { clientX: 2000, clientY: 50 })
+    ).not.toThrow();
+    expect(document.getElementById('tooltip-area-hover-past-end')?.innerHTML).toContain(
+      '2022'
+    );
+  });
 });
 
 describe('AreaChart time scaling stories (#15)', () => {

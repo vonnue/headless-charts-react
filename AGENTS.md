@@ -92,7 +92,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | WaffleChart, heatmap, categorical heatmap, matrix chart, grid chart, tile chart | [`WaffleChart`](#wafflechart) | Base component, no extra configuration |
 | Waterfall chart, waterfall, bridge chart, cascade chart, flying bricks chart | [`BarChart`](#barchart) | Set `waterfall` (or `waterfall={{ padding: 4 }}` to narrow the steps). Each series becomes its own step within the category, starting where the previous one ended. `waterfall` wins over `stacking`. |
 
-Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `value.min` / `value.max`.
+Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `y.min` / `y.max` (vertical, replaced by `y.start` / `y.end`) and `x.min` / `x.max` (horizontal, replaced by `x.start` / `x.end`).
 
 ## Decision table
 

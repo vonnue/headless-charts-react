@@ -1,5 +1,6 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState, type RefObject } from 'react';
 
+import useIsomorphicLayoutEffect from '@/hooks/useIsomorphicLayoutEffect';
 import type { ChartFrameLayer, LayerPaint } from './types';
 
 /** A DOM-safe id for `clipPath` references; legal ids are unchanged. */
@@ -141,19 +142,19 @@ export const FrameContext = createContext<FrameRegistry | null>(null);
  * };
  * ```
  */
-export const useChartFrame = (layer: ChartFrameLayer, props: unknown) => {
+export const useChartFrame = (layer: ChartFrameLayer, props: unknown): RefObject<SVGGElement | null> => {
   const registry = useContext(FrameContext);
   if (!registry) {
     throw new Error(`[headless-charts] ${layer.name} must be rendered inside <ChartFrame>.`);
   }
   const ref = useRef<SVGGElement>(null);
   const [entry] = useState(() => new FrameEntry(layer));
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     entry.attach(ref.current);
     registry.register(entry);
     return () => registry.unregister(entry);
   }, [registry, entry]);
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (entry.update(layer, valueKey(props))) registry.invalidate();
   });
   return ref;

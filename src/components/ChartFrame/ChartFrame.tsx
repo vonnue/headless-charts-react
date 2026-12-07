@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { format as d3format } from 'd3-format';
 import type { ScaleBand } from 'd3-scale';
 import { pointer, select } from 'd3-selection';
 import { zoom, type ZoomTransform } from 'd3-zoom';
 import 'd3-transition';
 
+import useIsomorphicLayoutEffect from '@/hooks/useIsomorphicLayoutEffect';
 import useChartSize, { type ChartSize } from '@/hooks/useChartSize';
 import useTooltip, { type UseTooltipResult } from '@/hooks/useTooltip';
 import type { TooltipConfig } from '@/types';
@@ -291,7 +292,7 @@ export const ChartFrameBase = <T,>(props: ChartFrameProps<T> & { internal?: Fram
   const state = useRef<FrameState | null>(null);
   const painted = useRef('');
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     state.current = {
       props: props as FrameState['props'],
       size,

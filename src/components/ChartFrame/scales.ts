@@ -144,11 +144,13 @@ export const buildScale = (
   }
 
   const read = field(config.key);
-  const value = config.convert ? (d: unknown) => config.convert?.(d) : read;
+  // As LineChart's x.convert: the extent reads convert; positions read key when set.
+  const extentOf = config.convert ? (d: unknown) => config.convert?.(d) : read;
+  const value = config.key === undefined ? extentOf : read;
   let domain: unknown[];
   let placeholder = false;
   if (categoryMembers.length > 0) {
-    domain = pinnedExtent(rows, value as (d: unknown) => number, config.start, config.end);
+    domain = pinnedExtent(rows, extentOf as (d: unknown) => number, config.start, config.end);
   } else {
     ({ domain, placeholder } = valueDomain(id, name, config, valueMembers));
   }

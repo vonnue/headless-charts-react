@@ -5,6 +5,7 @@ import { mergeTailwindClasses } from '@/utils';
 // Linear Charts
 export { default as AreaChart } from '@/components/linear/AreaChart';
 export { default as LineChart } from '@/components/linear/LineChart';
+export type { LineChartProps, LineMarksProps, LineMarksSeries } from '@/components/linear/LineChart';
 export { default as ColumnChart } from '@/components/linear/ColumnChart';
 export { default as ColumnChartStacked } from '@/components/linear/ColumnChartStacked';
 export { default as BarChart } from '@/components/linear/BarChart';

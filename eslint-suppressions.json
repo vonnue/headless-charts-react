@@ -176,14 +176,8 @@
     }
   },
   "src/components/linear/LineChart/index.tsx": {
-    "@typescript-eslint/ban-ts-comment": {
-      "count": 37
-    },
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
-    },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 12
+      "count": 2
     }
   },
   "src/components/linear/SpineChart/SpineChart.stories.tsx": {

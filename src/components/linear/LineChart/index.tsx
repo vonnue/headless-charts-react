@@ -1,3 +1,8 @@
+import { Fragment } from 'react';
+import { extent as d3Extent, max, min } from 'd3-array';
+import { easeLinear } from 'd3-ease';
+import type { ScaleLinear } from 'd3-scale';
+import { select } from 'd3-selection';
 import {
   curveBumpX,
   curveCatmullRom,
@@ -13,32 +18,32 @@ import {
   symbolTriangle,
   symbolWye,
 } from 'd3-shape';
-import { extent as d3Extent, max, min, minIndex } from 'd3-array';
-import { pointer, select, selectAll } from 'd3-selection';
-import { scaleLinear } from 'd3';
-import { useCallback, useEffect, useRef, useMemo } from 'react';
+import 'd3-transition';
 
-import { createTimeScale, makeDateParser } from '@/utils/timeScale';
-import { AxisConfig, ChartProps, SeriesAxisConfig, TooltipConfig } from '@/types';
-import { chartClassName } from '@/utils';
-import { resolveDrawing } from '@/utils/drawing';
-import { isFiniteNumber, pinnedEnd, pinnedStart, resolveBound } from '@/utils/domain';
-import { tooltipRows } from '@/utils/tooltipRows';
-import { easeLinear } from 'd3';
-import { zoom } from 'd3-zoom';
-import { drawAxis } from '@/hooks/useAxis';
-import useChartSize from '@/hooks/useChartSize';
+import {
+  Axis,
+  ChartFrameBase,
+  ReferenceLine,
+  useChartFrame,
+  type ChartScale,
+  type ChartScaleType,
+  type DrawContext,
+  type FrameInternals,
+  type LayerMeasure,
+  type LayerPaint,
+  type LinearScaleConfig,
+  type YSide,
+} from '@/components/ChartFrame';
+import type { AxisConfig, ChartProps, SeriesAxisConfig, TooltipConfig } from '@/types';
+import { isFiniteNumber, pinnedEnd, pinnedStart } from '@/utils/domain';
 
 /**
  * Props for LineChart.
  *
- * Performance: the chart redraws whenever `data`, `x`, `y`, `tooltip`,
- * `drawing`, `zooming`, `padding`, `margin` or `referenceLines` change by
- * reference. Hoist these config objects and arrays to module scope or wrap
- * them in `useMemo`; inline literals (e.g. `x={{ key: 'year' }}`) are new on
- * every parent render, so the chart is torn down and redrawn each time, which
- * resets the zoom and replays the drawing animation. `className` and `style`
- * do not trigger a redraw.
+ * Performance: the chart redraws when a prop changes by value; inline
+ * literals (e.g. `x={{ key: 'year' }}`) do not redraw. `data`, and functions
+ * such as `x.convert`, compare by reference. `className`, `style` and
+ * `tooltip` do not trigger a redraw.
  */
 export interface LineChartProps<TData = any> extends ChartProps<TData> {
   x: AxisConfig<TData>;
@@ -57,15 +62,204 @@ export interface LineChartProps<TData = any> extends ChartProps<TData> {
   }>;
 }
 
-// Stable defaults: fresh literals each render would change refreshChart's
-// identity and redraw the chart on every render.
 const EMPTY_DATA: unknown[] = [];
-const DEFAULT_DRAWING = {};
-const DEFAULT_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
 const DEFAULT_MARGIN = { top: 40, bottom: 40, left: 40, right: 20 };
-const DEFAULT_REFERENCE_LINES: NonNullable<LineChartProps['referenceLines']> =
-  [];
-const DEFAULT_STYLE = {};
+const NO_MARGIN = { top: 0, bottom: 0, left: 0, right: 0 };
+const DEFAULT_REFERENCE_LINES: NonNullable<LineChartProps['referenceLines']> = [];
+
+/** A Marks series: the frame owns `start`/`end`, axis settings and time. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as SeriesAxisConfig<TData = any>
+export type LineMarksSeries<TData = any> = Omit<
+  SeriesAxisConfig<TData>,
+  'start' | 'end' | 'axis' | 'scalingFunction' | 'time' | 'bin' | 'convert'
+>;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as SeriesAxisConfig<TData = any>
+export interface LineMarksProps<TData = any> {
+  /** Rows for this layer. Default: the frame's `data`. */
+  data?: TData[];
+  y: LineMarksSeries<TData>[];
+  /** The y scale the layer uses. Default `left`. */
+  yAxis?: YSide;
+  /** Dashed guides to the hovered point (needs the tooltip on). */
+  showGuideLines?: boolean;
+}
+
+const SHAPES = {
+  circle: symbolCircle,
+  diamond: symbolDiamond,
+  triangle: symbolTriangle,
+  square: symbolSquare,
+  cross: symbolCross,
+  star: symbolStar,
+  wye: symbolWye,
+};
+const CURVES = { rounded: curveCatmullRom, step: curveStep, line: curveLinear, bumpX: curveBumpX };
+const SUPPORTED: ReadonlyArray<readonly [ChartScaleType, ChartScaleType]> = [
+  ['linear', 'linear'],
+  ['time', 'linear'],
+  ['band', 'linear'],
+];
+
+type Row = Record<string, unknown>;
+type Column = LineMarksSeries;
+
+/** Present slots only, matching Array#map: sparse holes are skipped. */
+function* present<T>(rows: readonly T[]): Generator<T> {
+  for (let i = 0; i < rows.length; i++) if (i in rows) yield rows[i];
+}
+
+// One extent per series, then min-of-mins / max-of-maxes: a single flattened
+// extent compares mixed types differently (numeric [5, 6] plus string
+// ['10', '2'] must stay [5, 6]). No rows×series temporary array.
+const measureLines = (series: Column[], data: unknown[]): LayerMeasure => {
+  const mins: Array<number | undefined> = [];
+  const maxes: Array<number | undefined> = [];
+  for (const column of series) {
+    const [lo, hi] = d3Extent(
+      (function* () {
+        for (const d of present(data as Row[])) yield d[column.key];
+      })() as Iterable<number>,
+    );
+    mins.push(lo);
+    maxes.push(hi);
+  }
+  return {
+    value: { lo: min(mins as number[]), hi: max(maxes as number[]) },
+    valueAxis: () => ({ label: series.map((column) => column.key).join(', ') }),
+  };
+};
+
+const drawLines = (series: Column[], side: YSide, guides: boolean, ctx: DrawContext): LayerPaint | void => {
+  const yScale = ctx.y?.scale as ScaleLinear<number, number> | undefined;
+  if (!yScale) return;
+  const { scales, plot, g } = ctx;
+  const data = ctx.data as Row[];
+  const { duration } = ctx.drawing;
+  const valueOf = (column: Column) => (d: Row) =>
+    yScale((d[column.key] || (column.unknown === 'zero' && 0)) as number);
+  const rowsOf = (column: Column) =>
+    data.filter((d) => isFiniteNumber(d[column.key]) || column.unknown === 'zero');
+  const seriesG = g.append('g').attr('class', `${side}-g`).attr('clip-path', `url(#${ctx.clipId})`);
+  // Labels and hover guides sit outside the plot clip.
+  const labelsG = g.append('g').attr('class', 'line-labels');
+  const guideG = g.append('g').attr('class', 'guides');
+
+  const draw = () => {
+    seriesG
+      .selectAll<SVGGElement, Column>('g.group')
+      .data(series, (column) => column.key)
+      .join((enter) => enter.append('g').attr('class', 'group'))
+      .each(function (column) {
+        const columnG = select(this);
+        const rows = rowsOf(column);
+        const path = line<Row>()
+          .x((d) => scales.x.position(d))
+          .y(valueOf(column))
+          .curve(CURVES[column.curve as keyof typeof CURVES] ?? curveLinear);
+        const isNew = columnG.select(`path.${side}-series`).empty();
+        const seriesPath = columnG
+          .selectAll<SVGPathElement, Row[]>(`path.${side}-series`)
+          .data([rows])
+          .join((enter) =>
+            enter
+              .append('path')
+              .attr('class', `${side}-series stroke-current ${column.className || ''}`)
+              .attr('fill', 'none'),
+          )
+          .attr('d', path);
+        if (duration && isNew) {
+          const l = seriesPath.node()?.getTotalLength?.() ?? 0;
+          const t = seriesPath.attr('stroke-dasharray', `0,${l}`).transition().duration(duration);
+          if (side === 'left') t.ease(easeLinear);
+          t.attr('stroke-dasharray', `${l},${l}`).on('end', () => seriesPath.attr('stroke-dasharray', null));
+        } else if (!isNew) {
+          seriesPath.interrupt().attr('stroke-dasharray', null).attr('stroke-dashoffset', null);
+        }
+        const marker = column.symbol && column.symbol !== 'none' ? column.symbol : null;
+        const y = valueOf(column);
+        columnG
+          .selectAll(`path.${side}-circles`)
+          .data(marker ? rows : [])
+          .join('path')
+          .attr('d', symbol().type(SHAPES[marker ?? 'circle']).size(column.size || 16))
+          .attr('class', `${side}-circles ${column.className} fill-current`)
+          .attr('transform', (d) => `translate(${scales.x.position(d)},${y(d)})`);
+      });
+    labelsG
+      .selectAll('text.y-line-labels')
+      .data(series.filter((column) => column.label?.show && rowsOf(column).length))
+      .join('text')
+      .attr('class', (column) => `y-line-labels ${column.label?.className || ''}`)
+      .text((column) => column.key)
+      .attr('x', plot.right - 10)
+      .attr('y', (column) => {
+        const rows = rowsOf(column);
+        return yScale(rows[rows.length - 1][column.key] as number);
+      });
+  };
+  draw();
+
+  return {
+    zoom: draw,
+    hover: (state) => {
+      guideG.selectAll('*').remove();
+      const d = state?.datums[0] as Row | undefined;
+      if (!guides || !state || !d) return;
+      const values = series.map((column) => d[column.key]).filter(isFiniteNumber);
+      const top = values.length ? yScale(max(values) as number) : plot.bottom;
+      const guide = (x1: number, x2: number, y1: number, y2: number, dash: string) =>
+        guideG
+          .append('line')
+          .attr('class', 'axis-point-line text-gray-200 stroke-current')
+          .attr('x1', x1)
+          .attr('x2', x2)
+          .attr('y1', y1)
+          .attr('y2', y2)
+          .style('stroke-dasharray', dash);
+      guide(state.px, state.px, Math.min(top, plot.bottom), plot.bottom, '10,7');
+      values.forEach((v) => guide(state.px, plot.right, yScale(v), yScale(v), '10,5'));
+    },
+    tooltipRows: (datums) =>
+      (datums as Row[]).flatMap((d) =>
+        series
+          .filter((column) => isFiniteNumber(d[column.key]) || column.unknown === 'zero')
+          .map((column) => ({ key: column.key, label: column.key, value: d[column.key], datum: d })),
+      ),
+  };
+};
+
+/**
+ * Lines inside a `<ChartFrame>`, on a linear, time or band x (band: at the
+ * band centre) and the `yAxis` scale. Cartesian frames only. The frame owns
+ * the scales, axes and pointer; see `ChartFrame`.
+ *
+ * @example
+ * ```tsx
+ * <ChartFrame id="rev" data={rows} x={{ type: 'band', key: 'month' }}>
+ *   <BarChart.Marks y={[{ key: 'revenue' }]} />
+ *   <LineChart.Marks y={[{ key: 'margin', className: 'text-amber-500' }]} yAxis="right" />
+ * </ChartFrame>
+ * ```
+ */
+export const LineMarks = <TData,>(props: LineMarksProps<TData>) => {
+  const side = props.yAxis ?? 'left';
+  const series = props.y as Column[];
+  const ref = useChartFrame(
+    {
+      name: 'LineChart.Marks',
+      yAxis: side,
+      data: props.data,
+      supportedScales: SUPPORTED,
+      measure: (ctx) => measureLines(series, ctx.data),
+      draw: (ctx) => drawLines(series, side, !!props.showGuideLines, ctx),
+    },
+    props,
+  );
+  return <g ref={ref} data-layer='line-marks' />;
+};
+
+const NEAREST: FrameInternals = { pointer: 'nearest', tooltipOffset: { x: 10, y: 10 } };
 
 /* catalog:start */
 /**
@@ -205,791 +399,84 @@ const LineChart = <TData = any,>({
   x,
   y,
   tooltip,
-  drawing = DEFAULT_DRAWING,
+  drawing,
   zooming,
-  padding = DEFAULT_PADDING,
-  margin = DEFAULT_MARGIN,
+  padding,
+  margin,
   referenceLines = DEFAULT_REFERENCE_LINES,
   yLeftLabel,
   yRightLabel,
-  style = DEFAULT_STYLE,
+  style,
   reverse = false,
   showGuideLines = false,
 }: LineChartProps<TData>) => {
-  const { format: xTimeFormat, isISO: xTimeIsISO, utc: xTimeUtc } = x.time ?? {};
-  // ISO strings via isoParse, else x.time.format; format strings are read in
-  // UTC when x.time.utc is set (#25).
-  const parseDate = useMemo(
-    () =>
-      makeDateParser({
-        time: { format: xTimeFormat, isISO: xTimeIsISO, utc: xTimeUtc },
-      }),
-    [xTimeFormat, xTimeIsISO, xTimeUtc]
-  );
-
-  // Redraws when the svg's rendered size changes, including container-driven
-  // resizes (#53). null until measured, so the first draw is at the real size.
-  const svgRef = useRef<SVGSVGElement>(null);
-  const size = useChartSize(svgRef);
-  const measured = size !== null;
-  const width = size?.width ?? 0;
-  const height = size?.height ?? 0;
-
-  const refreshChart = useCallback(() => {
-    const shapeMapping = {
-      circle: symbolCircle,
-      diamond: symbolDiamond,
-      triangle: symbolTriangle,
-      square: symbolSquare,
-      cross: symbolCross,
-      star: symbolStar,
-      wye: symbolWye,
-      default: symbolCircle,
-    };
-
-    const curveMapping = {
-      rounded: curveCatmullRom,
-      step: curveStep,
-      line: curveLinear,
-      bumpX: curveBumpX,
-      default: curveLinear,
-    };
-
-    const toDateTime = (d: any): Date => parseDate(d[x.key]) as Date;
-
-    // Present slots only, matching Array#map: sparse holes are skipped.
-    const mapPresent = function* <T>(fn: (d: TData, i: number) => T): Generator<T> {
-      for (let i = 0; i < data.length; i++) {
-        if (i in data) yield fn(data[i], i);
-      }
-    };
-
-    /**
-     *
-     * @param {scaleLinear} xFunction
-     */
-    const setDefaultXDomain = (xFunction: any) => {
-      const startPinned = isFiniteNumber(x.start);
-      const endPinned = isFiniteNumber(x.end);
-      // When both ends are pinned, skip the data walk so x.convert is not called.
-      let dataStart;
-      let dataEnd;
-      if (!startPinned || !endPinned) {
-        [dataStart, dataEnd] =
-          x.scalingFunction === 'time'
-            ? d3Extent(mapPresent((d) => toDateTime(d)))
-            : d3Extent(
-                mapPresent((d) =>
-                  // @ts-ignore
-                  x.convert ? x.convert(d) : d[x.key]
-                )
-              );
-      }
-      xFunction.domain([
-        startPinned ? x.start : dataStart,
-        endPinned ? x.end : dataEnd,
-      ]);
-    };
-
-    const allLeftY = y.filter((column) => column.axis?.location !== 'right'),
-      allRightY = y.filter((column) => column.axis?.location === 'right');
-    const svg = select(`#${id}`);
-    // Clear svg: stop in-flight transitions, drop listeners bound to the svg
-    // itself (tooltip + zoom survive selectAll('*').remove()), then children.
-    svg.selectAll('*').interrupt();
-    svg.on('.zoom', null).on('mouseover mousemove mouseleave', null);
-    svg.selectAll('*').remove();
-
-
-    // scaleUtc when x.time.utc is on (the default for isISO, #25): UTC ticks
-    // and tick labels.
-    const xFn =
-      x.scalingFunction === 'time' ? createTimeScale(x) : scaleLinear();
-
-    setDefaultXDomain(xFn);
-    xFn.range([
-      (margin?.left ?? 0) + (padding?.left ?? 0),
-      width - (margin?.right ?? 0) - (padding?.right ?? 0),
-    ]);
-
-    const g = svg.append('g');
-
-    const { duration } = resolveDrawing(drawing);
-
-    // One extent per series, then min-of-mins / max-of-maxes. A single
-    // flattened extent compares mixed types differently (numeric [5, 6]
-    // plus string ['10', '2'] must stay [5, 6], not [2, 2]). Holes are
-    // skipped, as with Array#map. No rows×series temporary array.
-    const combinedYExtent = (
-      series: typeof allLeftY,
-    ): [number | undefined, number | undefined] => {
-      const mins: Array<number | undefined> = [];
-      const maxes: Array<number | undefined> = [];
-      for (const column of series) {
-        const [lo, hi] = d3Extent(
-          mapPresent((d) => (d as Record<string, number | string>)[column.key]) as Iterable<number>,
-        );
-        mins.push(lo);
-        maxes.push(hi);
-      }
-      return [min(mins as number[]), max(maxes as number[])];
-    };
-    const [leftDataMin, leftDataMax] = combinedYExtent(allLeftY);
-    const minLeftYs = resolveBound(
-        pinnedStart(allLeftY.map((column) => column.start)),
-        leftDataMin
-      ),
-      maxLeftYs = resolveBound(
-        pinnedEnd(allLeftY.map((column) => column.end)),
-        leftDataMax
-      ),
-      minTicksLeft =
-        allLeftY.length > 0 &&
-        min(allLeftY.map((column: any) => column.axis?.ticks));
-
-    const yRange =
-      x.axis?.location === 'top'
-        ? [
-            (margin?.top ?? 0) + (padding?.top ?? 0),
-            height - (margin?.bottom ?? 0) - (padding?.bottom ?? 0),
-          ]
-        : [
-            height - (margin?.bottom ?? 0) - (padding?.bottom ?? 0),
-            (margin?.top ?? 0) + (padding?.top ?? 0),
-          ];
-
-    const yLeftFn =
-      allLeftY.length > 0 &&
-      scaleLinear()
-        .domain(
-          (reverse ? [maxLeftYs, minLeftYs] : [minLeftYs, maxLeftYs]) as [
-            number,
-            number,
-          ],
-        )
-        .range(yRange);
-
-    // Same rule as the left axis: a finite start/end on any right-axis series
-    // pins that end of the right axis (narrowing or widening it).
-    const [rightDataMin, rightDataMax] = combinedYExtent(allRightY);
-    const minRightYs = resolveBound(
-        pinnedStart(allRightY.map((column) => column.start)),
-        rightDataMin
-      ),
-      maxRightYs = resolveBound(
-        pinnedEnd(allRightY.map((column) => column.end)),
-        rightDataMax
-      );
-
-    const yRightFn =
-        allRightY.length > 0 &&
-        scaleLinear().domain([minRightYs, maxRightYs] as [number, number]).range(yRange),
-      minTicksRight =
-        allRightY.length > 0 &&
-        min(allRightY.map((column: any) => column.axis?.ticks));
-
-    const yLeftLabels =
-      allLeftY.length > 0 &&
-      allLeftY.map((column: any) => column.axis?.label || column.key);
-
-    const yRightLabels =
-      allRightY.length > 0 &&
-      allRightY.map((column: any) => column.axis?.label || column.key);
-
-    // Calculate Y-axis label position based on X-axis location
-    const yAxisLabelY =
-      x.axis?.location === 'top'
-        ? height - (margin?.bottom ?? 0) + 20
-        : (margin?.top ?? 0) - 15;
-
-    // Draw X-axis using shared utility
-    const { axisG: xAxisG, axis: xAxis } = drawAxis({
-      g,
-      scale: xFn,
-      config: {
-        ...x,
-        axis: {
-          ...x.axis,
-          location: x.axis?.location || 'bottom',
-          ticks: x.axis?.ticks || 5,
-        },
-      },
-      dimensions: { width, height },
-      margin,
-      padding,
-      orientation: 'horizontal',
-      className: 'axis--x axis',
-    });
-
-    // Draw Y-left axis using shared utility
-    if (allLeftY.length > 0 && yLeftFn) {
-      drawAxis({
-        g,
-        scale: yLeftFn,
-        config: {
-          key: allLeftY[0].key,
-          axis: {
-            location: 'left',
-            ticks: minTicksLeft || 5,
-          },
-        },
-        dimensions: { width, height },
-        margin,
-        padding,
-        orientation: 'vertical',
-        labelText:
-          yLeftLabels && yLeftLabels.length > 0
-            ? yLeftLabel || yLeftLabels.join(', ')
-            : undefined,
-        labelY: yAxisLabelY,
-        className: 'axis axis--left-y',
-      });
-    }
-
-    // Draw Y-right axis using shared utility
-    if (allRightY.length > 0 && yRightFn) {
-      drawAxis({
-        g,
-        scale: yRightFn,
-        config: {
-          key: allRightY[0].key,
-          axis: {
-            location: 'right',
-            ticks: minTicksRight || 5,
-          },
-        },
-        dimensions: { width, height },
-        margin,
-        padding,
-        orientation: 'vertical',
-        labelText:
-          yRightLabels && yRightLabels.length > 0
-            ? yRightLabel || yRightLabels.join(', ')
-            : undefined,
-        labelY: yAxisLabelY,
-        className: 'axis axis--right-y',
-      });
-    }
-
-    // Per-chart id: clipPath ids are page-global, so a shared 'clip' made
-    // every chart on the page use the first chart's rect (#32).
-    const clipId = `${id}-plot-clip`;
-    svg
-      .append('clipPath')
-      .attr('id', clipId)
-      .append('rect')
-      .attr('x', margin?.left ?? 0)
-      .attr('y', margin?.top ?? 0)
-      .attr('width', width - (margin?.right ?? 0) - (margin?.left ?? 0))
-      .attr('height', height - (margin?.bottom ?? 0) - (margin?.top ?? 0));
-
-    const leftG = g
-      .append('g')
-      .attr('class', 'left-g')
-      .attr('clip-path', `url(#${clipId})`);
-
-    const drawLeftSeries = () => {
-      leftG
-        .selectAll<SVGGElement, (typeof allLeftY)[number]>('g.group')
-        .data(allLeftY, (column) => column.key)
-        .join((enter) => enter.append('g').attr('class', 'group'))
-        .each(function (column) {
-          const columnG = select(this);
-
-          const seriesData = data.filter(
-            (d: any) =>
-              isFiniteNumber(d[column.key]) || column.unknown === 'zero'
-          );
-
-          const columnCurve =
-            //@ts-ignore
-            curveMapping[column.curve] || curveMapping['default'];
-
-          const newLine = line()
-            .x((d) => {
-              return x.scalingFunction === 'time'
-                ? xFn(toDateTime(d))
-                : // @ts-ignore
-                  xFn(d[x.key]);
-            })
-            // @ts-ignore
-            .y((d) => yLeftFn(d[column.key] || (column.unknown === 'zero' && 0)))
-            .curve(columnCurve || curveLinear);
-
-          const isNewPath = columnG.select('path.left-series').empty();
-          const seriesPath = columnG
-            .selectAll('path.left-series')
-            .data([seriesData])
-            .join((enter) =>
-              enter
-                .append('path')
-                .attr(
-                  'class',
-                  `left-series stroke-current ${column.className || ''}`
-                )
-                .attr('fill', 'none')
-                .attr('clip-path', `url(#${clipId})`)
-            )
-            //@ts-ignore
-            .attr('d', newLine);
-
-          columnG
-            .selectAll('text.y-line-labels')
-            .data(column.label?.show ? [column] : [])
-            .join('text')
-            .attr('class', `y-line-labels ${column.label?.className || ''}`)
-            .text(column.key)
-            .attr('x', width - (padding?.right ?? 0) - 10)
-            .attr('y', () =>
-              // @ts-ignore
-              yLeftFn(seriesData[seriesData.length - 1][column.key])
-            );
-
-          if (duration && isNewPath) {
-            // @ts-ignore
-            const l = seriesPath.node().getTotalLength();
-
-            seriesPath
-              .attr('stroke-dasharray', `0,${l}`)
-              .transition()
-              .ease(easeLinear)
-              .duration(duration)
-              .attr('stroke-dasharray', `${l},${l}`)
-              .on('end', () => {
-                seriesPath
-                  .attr('stroke-dasharray', null)
-                  .attr('stroke-dashoffset', null);
-              });
-          } else if (!isNewPath) {
-            seriesPath
-              .interrupt()
-              .attr('stroke-dasharray', null)
-              .attr('stroke-dashoffset', null);
-          }
-
-          const leftMarker =
-            column.symbol && column.symbol !== 'none' ? column.symbol : null;
-          columnG
-            .selectAll('path.left-circles')
-            .data(leftMarker ? seriesData : [])
-            .join('path')
-            .attr(
-              'd',
-              symbol()
-                .type(shapeMapping[leftMarker || 'circle'] || symbolCircle)
-                .size(column.size || 16)
-            )
-            .attr('class', `left-circles ${column.className} fill-current`)
-            .attr(
-              'transform',
-              (d: any) =>
-                `translate(${
-                  x.scalingFunction === 'time'
-                    ? xFn(toDateTime(d))
-                    : xFn(d[x.key])
-                  // @ts-ignore
-                },${yLeftFn(
-                  d[column.key] || (column.unknown === 'zero' && 0)
-                )})`
-            );
-        });
-    };
-
-    const rightG = g
-      .append('g')
-      .attr('class', 'right-g')
-      .attr('clip-path', `url(#${clipId})`);
-
-    const drawRightSeries = () => {
-      rightG
-        .selectAll<SVGGElement, (typeof allRightY)[number]>('g.group')
-        .data(allRightY, (column) => column.key)
-        .join((enter) => enter.append('g').attr('class', 'group'))
-        .each(function (column) {
-          const columnG = select(this);
-
-          const columnCurve =
-            //@ts-ignore
-            curveMapping[column.curve] || curveMapping['default'];
-
-          const newLine = line()
-            .x((d: any) =>
-              x.scalingFunction === 'time' ? xFn(toDateTime(d)) : xFn(d[x.key])
-            )
-            .y((d: any) =>
-              // @ts-ignore
-              yRightFn(d[column.key] || (column.unknown === 'zero' && 0))
-            )
-            .curve(columnCurve || curveLinear);
-
-          const seriesData = data.filter(
-            (d: any) =>
-              isFiniteNumber(d[column.key]) || column.unknown === 'zero'
-          );
-
-          const isNewPath = columnG.select('path.right-series').empty();
-          const seriesPath = columnG
-            .selectAll('path.right-series')
-            .data([seriesData])
-            .join((enter) =>
-              enter
-                .append('path')
-                .attr(
-                  'class',
-                  `right-series stroke-current ${column.className || ''}`
-                )
-                .attr('fill', 'none')
-                .attr('clip-path', `url(#${clipId})`)
-            )
-            // @ts-ignore
-            .attr('d', newLine);
-
-          columnG
-            .selectAll('text.y-line-labels')
-            .data(column.label?.show ? [column] : [])
-            .join('text')
-            .attr('class', `y-line-labels ${column.label?.className || ''}`)
-            .text(column.key)
-            .attr(
-              'x',
-              width - (margin?.right ?? 0) - (padding?.right ?? 0) - 10
-            )
-            .attr('y', () =>
-              // @ts-ignore
-              yRightFn(seriesData[seriesData.length - 1][column.key])
-            );
-
-          if (duration && isNewPath) {
-            // @ts-ignore
-            const l = seriesPath.node().getTotalLength();
-
-            seriesPath
-              .attr('stroke-dasharray', `0,${l}`)
-              .transition()
-              .duration(duration)
-              .attr('stroke-dasharray', `${l},${l}`)
-              .on('end', () => {
-                seriesPath
-                  .attr('stroke-dasharray', null)
-                  .attr('stroke-dashoffset', null);
-              });
-          } else if (!isNewPath) {
-            seriesPath
-              .interrupt()
-              .attr('stroke-dasharray', null)
-              .attr('stroke-dashoffset', null);
-          }
-
-          const rightMarker =
-            column.symbol && column.symbol !== 'none' ? column.symbol : null;
-          columnG
-            .selectAll('path.right-circles')
-            .data(rightMarker ? seriesData : [])
-            .join('path')
-            .attr(
-              'd',
-              symbol()
-                .type(shapeMapping[rightMarker || 'circle'] || symbolCircle)
-                .size(column.size || 16)
-            )
-            .attr('class', `right-circles ${column.className} fill-current`)
-            .attr(
-              'transform',
-              (d: any) =>
-                `translate(${
-                  x.scalingFunction === 'time'
-                    ? xFn(toDateTime(d))
-                    : xFn(d[x.key])
-                  // @ts-ignore
-                },${yRightFn(
-                  d[column.key] || (column.unknown === 'zero' && 0)
-                )})`
-            );
-        });
-    };
-
-    const drawReferenceLines = () => {
-      zooming && svg.selectAll('.reference-line').remove();
-      referenceLines.map((object) => {
-        object.x &&
-          //@ts-ignore
-          drawVLine({
-            x:
-              x.scalingFunction === 'time'
-                ? xFn(toDateTime({ [x.key]: object.x }))
-                : // @ts-ignore
-                  xFn(object.x),
-            y: margin?.top || 0,
-            // @ts-ignore
-            className: `${object.className || ''} reference-line`,
-          });
-
-        object.yLeft &&
-          (function () {
-            // @ts-ignore
-            drawHLine({
-              // @ts-ignore
-              y: yLeftFn(object.yLeft),
-              x: margin?.left ?? 0,
-              className: `stroke-current ${object.className} reference-line`,
-              direction: 'right',
-            });
-
-            object.showText &&
-              g
-                .append('text')
-                .attr('class', `stroke-current ${object.className}`)
-                .attr(
-                  'x',
-                  (margin?.left ?? 0) + (padding?.left ?? 0) + width - 10
-                )
-                // @ts-ignore
-                .attr('y', yLeftFn(object.yLeft) - 5)
-                .attr('font-size', '0.7em')
-                .text(`y = ${object.yLeft}`);
-          })();
-
-        object.yRight &&
-          // @ts-ignore
-          drawHLine({
-            // @ts-ignore
-            y: yRightFn(object.yRight),
-            x: margin?.left ?? 0,
-            className: `${object.className || ''} reference-line`,
-            direction: 'right',
-          });
-      });
-    };
-
-    drawLeftSeries();
-    drawRightSeries();
-    drawReferenceLines();
-
-    const xValue = (d: any) =>
-      x.scalingFunction === 'time' ? xFn(toDateTime(d)) : xFn(d[x.key]);
-    // Tooltips
-
-    const tooltipDiv = select('body')
-      .append('div')
-      .attr('id', `tooltip-${id}`)
-      .style('position', 'absolute')
-      .style('opacity', '0')
-      .attr('class', `tooltip ${(tooltip && tooltip.className) || ''}`);
-
-    tooltip &&
-      tooltip.style &&
-      Object.entries(tooltip.style).map(([key, value]) =>
-        // @ts-ignore
-        tooltipDiv.style(key, value)
-      );
-
-    function onMouseOverG() {
-      tooltip && tooltipDiv.style('opacity', 1);
-    }
-
-    function onMouseLeave() {
-      svg.selectAll('.axis-point-line').remove();
-
-      tooltip && tooltipDiv.style('opacity', '0').style('-1000px');
-    }
-
-    function drawHLine({
-      x,
-      y,
-      direction = 'left',
-      className,
-      dashed = false,
-    }: {
-      x: any;
-      y: any;
-      direction?: 'left' | 'right';
-      className?: string;
-      dashed: boolean;
-    }) {
-      const horizontalLine = g
-        .append('line')
-        .attr('class', className || 'axis-point-line')
-        .attr('x1', direction === 'left' ? margin?.left ?? 0 : x)
-        .attr('x2', direction === 'left' ? x : width + (margin?.left ?? 0))
-        .attr('y1', y)
-        .attr('y2', y)
-        .attr('clip-path', `url(#${clipId})`)
-        .attr('stroke', '#dddddd');
-      dashed && horizontalLine.style('stroke-dasharray', '10,5');
-    }
-    function drawVLine({
-      x,
-      y,
-      className,
-      dashed,
-    }: {
-      x: any;
-      y: any;
-      className?: 'string';
-      dashed: boolean;
-    }) {
-      const verticalLine = g
-        .append('line')
-        .attr('class', className || 'axis-point-line')
-        .attr('x1', x)
-        .attr('x2', x)
-        .attr('y1', y)
-        .attr('y2', height + (margin?.top ?? 0))
-        .attr('stroke', 'currentColor')
-        .attr('clip-path', `url(#${clipId})`)
-        .style('stroke-width', 1);
-      dashed && verticalLine.style('stroke-dasharray', '10,7');
-    }
-
-    function onMouseMove(event: MouseEvent) {
-      svg.selectAll('.axis-point-line').remove();
-      // @ts-ignore
-      const [cX] = pointer(event, this);
-
-      const xDistances = data.map((d) => Math.abs(xValue(d) - cX));
-      const closestPoint = minIndex(xDistances);
-      const dataClosest = data[closestPoint];
-      // @ts-ignore
-      const dataLeft = allLeftY.map((column) => dataClosest[column.key]);
-      // @ts-ignore
-      const dataRight = allRightY.map((column) => dataClosest[column.key]);
-
-      if (showGuideLines) {
-        drawVLine({
-          x: xValue(dataClosest),
-          y: min([
-            (yLeftFn && yLeftFn(max(dataLeft))) ||
-              height - (margin?.bottom || 0),
-            (yRightFn && yRightFn(max(dataRight))) ||
-              height - (margin?.bottom || 0),
-          ]),
-          // @ts-ignore
-          className: 'axis-point-line text-gray-200 stroke-current',
-          dashed: true,
-        });
-
-        dataLeft.map(
-          (yValue) =>
-            isFiniteNumber(yValue) &&
-            drawHLine({
-              x: xValue(dataClosest),
-              // @ts-ignore
-              y: yLeftFn(yValue),
-              dashed: true,
-            })
-        );
-        dataRight.map(
-          (yValue) =>
-            isFiniteNumber(yValue) &&
-            drawHLine({
-              x: xValue(dataClosest),
-              // @ts-ignore
-              y: yRightFn(yValue),
-              direction: 'right',
-              dashed: true,
-            })
-        );
-      }
-
-      tooltip && moveTooltip(event, dataClosest);
-    }
-    // @ts-ignore
-    const moveTooltip = (event, row) => {
-      const [bX, bY] = pointer(event, select('body'));
-
-      tooltipDiv.style('left', `${bX + 10}px`).style('top', `${bY + 10}px`);
-      tooltipDiv.html(
-        // @ts-ignore
-        tooltip.html
-          ? // @ts-ignore
-            tooltip.html(row)
-          : // @ts-ignore
-          tooltip.keys
-          ? // @ts-ignore
-            tooltipRows(tooltip.keys.map((key) => [key, row[key] || '']))
-          : tooltipRows(Object.entries(row))
-      );
-    };
-
-    tooltip &&
-      svg
-        .on('mouseover', onMouseOverG)
-        .on('mousemove', onMouseMove)
-        .on('mouseleave', onMouseLeave);
-    //Todo Zoom
-
-    const extent = [
-      [margin?.left ?? 0, margin?.top ?? 0],
-      [width, height],
-    ];
-
-    if (zooming) {
-      const zoomFunc = zoom()
-        .scaleExtent([1, 4])
-        // @ts-ignore
-        .extent(extent)
-        // @ts-ignore
-        .translateExtent(extent)
-        .on('zoom', zoomed);
-
-      function zoomed(event: MouseEvent) {
-        xFn.range(
-          [
-            (margin?.left ?? 0) + (padding?.left ?? 0),
-            width - (margin?.right ?? 0) - (padding?.right ?? 0),
-          ].map(
-            // @ts-ignore
-            (d: any) => event.transform.applyX(d)
-          )
-        );
-        xAxisG.call(xAxis);
-        drawLeftSeries();
-        drawRightSeries();
-        drawReferenceLines();
-      }
-      svg.call(zoomFunc);
-    }
-  }, [
-    width,
-    height,
-    id,
-    data,
-    x,
-    y,
-    tooltip,
-    drawing,
-    zooming,
-    padding,
-    margin,
-    referenceLines,
-    yLeftLabel,
-    yRightLabel,
-    reverse,
-    showGuideLines,
-    parseDate,
-  ]);
-
-  useEffect(() => {
-    if (!measured) return;
-    // A style/className size change reaches refreshChart through useChartSize.
-    refreshChart();
-    // Hold the node: on unmount the cleanup runs after the svg has left the
-    // document, so a lookup by id would find nothing to interrupt.
-    const svg = select(`#${id}`);
-    return () => {
-      svg.selectAll('*').interrupt();
-      selectAll(`#tooltip-${id}`).remove();
-    };
-  }, [refreshChart, id, measured]);
+  const left = y.filter((column) => column.axis?.location !== 'right');
+  const right = y.filter((column) => column.axis?.location === 'right');
+  // An x axis on top flips the y range (bump charts read rank 1 at the top).
+  const xOnTop = x.axis?.location === 'top';
+  const xScale: ChartScale =
+    x.scalingFunction === 'time'
+      ? { type: 'time', key: x.key, time: x.time, start: x.start, end: x.end }
+      : { type: 'linear', key: x.key, convert: x.convert, start: x.start, end: x.end };
+  // A finite start/end on any series of a side pins that end of its axis.
+  const valueScale = (series: SeriesAxisConfig[], flip: boolean): LinearScaleConfig => ({
+    type: 'linear',
+    start: pinnedStart(series.map((column) => column.start)),
+    end: pinnedEnd(series.map((column) => column.end)),
+    reverse: flip,
+  });
+  const yAxis = (side: YSide, series: SeriesAxisConfig[], given?: string) =>
+    series.length > 0 && (
+      <Axis
+        side={side}
+        label={given || series.map((column) => column.axis?.label || column.key).join(', ')}
+        ticks={min(series, (column) => column.axis?.ticks) || undefined}
+        titleAt={xOnTop ? 'bottom' : undefined}
+      />
+    );
 
   return (
-    <svg
-      ref={svgRef}
+    <ChartFrameBase
       id={id}
+      data={data}
+      className={className}
       style={style}
-      className={chartClassName(className)}
-    />
+      // LineChart reads an unset side as 0.
+      margin={margin ? { ...NO_MARGIN, ...margin } : DEFAULT_MARGIN}
+      padding={padding}
+      drawing={drawing}
+      zooming={zooming}
+      tooltip={tooltip}
+      x={xScale}
+      y={{
+        left: left.length ? valueScale(left, reverse !== xOnTop) : undefined,
+        right: right.length ? valueScale(right, xOnTop) : undefined,
+      }}
+      internal={NEAREST}
+    >
+      <Axis side={xOnTop ? 'top' : 'bottom'} label={x.axis?.label} ticks={x.axis?.ticks} />
+      {yAxis('left', left, yLeftLabel)}
+      {yAxis('right', right, yRightLabel)}
+      {left.length > 0 && <LineMarks y={left} showGuideLines={showGuideLines} />}
+      {right.length > 0 && <LineMarks y={right} yAxis='right' showGuideLines={showGuideLines} />}
+      {referenceLines.map((ref, i) => (
+        <Fragment key={i}>
+          {ref.x ? <ReferenceLine x={ref.x} className={ref.className} /> : null}
+          {ref.yLeft ? (
+            <ReferenceLine
+              y={ref.yLeft}
+              label={ref.showText ? `y = ${ref.yLeft}` : undefined}
+              className={ref.className}
+            />
+          ) : null}
+          {ref.yRight ? <ReferenceLine y={ref.yRight} yAxis='right' className={ref.className} /> : null}
+        </Fragment>
+      ))}
+    </ChartFrameBase>
   );
 };
+
+/** Lines for a `<ChartFrame>` composition; see {@link LineMarks}. */
+LineChart.Marks = LineMarks;
 
 export default LineChart;

@@ -48,6 +48,7 @@ export interface TimeScaleConfig<T = any> {
 export interface LinearScaleConfig<T = any> {
   type: 'linear';
   key?: KeyOf<T>;
+  /** A row's number for the domain extent; positions still read `key` when it is set (as LineChart's `x.convert`). */
   convert?: (d: T) => number;
   start?: number;
   end?: number;

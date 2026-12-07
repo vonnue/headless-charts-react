@@ -184,4 +184,18 @@ describe('useTooltip offset and style (#101)', () => {
       color: 'red',
     });
   });
+
+  it('clears a tooltip.style key that was dropped', () => {
+    const { result, rerender } = renderHook(
+      ({ style }: { style: Record<string, string> }) =>
+        useTooltip({ id: ID, tooltip: { style }, applyStyle: true }),
+      { initialProps: { style: { color: 'red', fontSize: '12px' } as Record<string, string> } },
+    );
+    const event = new MouseEvent('mouseover', { clientX: 5, clientY: 7 });
+    result.current.onMouseOver(event, { a: 1 });
+    rerender({ style: { color: 'blue' } });
+    result.current.onMouseOver(event, { a: 1 });
+    const div = el() as HTMLDivElement;
+    expect({ color: div.style.color, size: div.style.fontSize }).toEqual({ color: 'blue', size: '' });
+  });
 });

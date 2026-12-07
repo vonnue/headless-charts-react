@@ -36,6 +36,8 @@ interface TooltipState {
   offsetX: number;
   offsetY: number;
   applyStyle: boolean;
+  /** `tooltip.style` keys last applied, so dropped keys can be cleared */
+  styled: string[];
   /** True once the missing-event warning has been logged by this instance. */
   warnedMissingEvent: boolean;
 }
@@ -154,6 +156,7 @@ const useTooltip = ({
     offsetX,
     offsetY,
     applyStyle,
+    styled: [],
     warnedMissingEvent: false,
   });
 
@@ -202,8 +205,11 @@ const useTooltip = ({
       );
     }
 
-    if (config?.style && state.applyStyle) {
-      Object.entries(config.style).forEach(([key, value]) => div.style(key, value));
+    if (state.applyStyle) {
+      const style = config?.style ?? {};
+      state.styled.filter((key) => !(key in style)).forEach((key) => div.style(key, null));
+      Object.entries(style).forEach(([key, value]) => div.style(key, value));
+      state.styled = Object.keys(style);
     }
     place(state, div, event);
     div.html(

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { format as d3format } from 'd3-format';
-import type { ScaleBand } from 'd3-scale';
+import { bisector } from 'd3-array';
+import type { ScaleBand, ScaleContinuousNumeric } from 'd3-scale';
 import { pointer, select } from 'd3-selection';
 import { zoom, type ZoomTransform } from 'd3-zoom';
 import 'd3-transition';
@@ -8,7 +9,6 @@ import 'd3-transition';
 import useIsomorphicLayoutEffect from '@/hooks/useIsomorphicLayoutEffect';
 import useChartSize, { type ChartSize } from '@/hooks/useChartSize';
 import useTooltip, { type UseTooltipResult } from '@/hooks/useTooltip';
-import type { TooltipConfig } from '@/types';
 import { chartClassName } from '@/utils';
 import { warnOnceInDev } from '@/utils/devEnvironment';
 import { resolveDrawing } from '@/utils/drawing';
@@ -51,7 +51,8 @@ const merge = (base: Box, sides?: Partial<Box>): Box => ({
   left: sides?.left ?? base.left,
 });
 
-const sharedHtml = (tooltip: TooltipConfig | undefined, x: FrameScale) => (d: ChartFrameTooltipDatum) => {
+const sharedHtml = (latest: () => ChartFrameProps, x: FrameScale) => (d: ChartFrameTooltipDatum) => {
+  const tooltip = latest().tooltip || undefined;
   if (tooltip?.html) return tooltip.html(d);
   const rows = tooltip?.keys ? d.rows.filter((r) => tooltip.keys?.includes(r.key)) : d.rows;
   const label =
@@ -62,6 +63,16 @@ const sharedHtml = (tooltip: TooltipConfig | undefined, x: FrameScale) => (d: Ch
     rows.map((r) => [r.label, `${r.value}${r.share === undefined ? '' : ` (${PERCENT(r.share)})`}`] as const),
   )}`;
 };
+
+/** Rows grouped by x for one paint (see `build`). `keys` ascend; `centres` are band centres. */
+interface HoverIndex {
+  keys: unknown[];
+  centres?: number[];
+  targets: Map<unknown, unknown>;
+  by: Map<unknown, unknown[]>[];
+}
+const centre = bisector((n: number) => n).center;
+const NONE: unknown[] = [];
 
 interface FrameState {
   props: ChartFrameProps & { internal?: FrameInternals };
@@ -182,45 +193,50 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
   const pointerOn = mode === 'shared' ? props.tooltip !== false : mode === 'nearest' && !!props.tooltip;
   if (pointerOn) {
     const layers = entries.filter((e) => measured.has(e) && e.paint);
-    const rowsOf = (e: FrameEntry) => {
-      const m = measured.get(e) as Measured;
-      return (m.measure.rows ?? m.data) as unknown[];
-    };
     const { x } = scales;
-    const hovered = (px: number) => {
-      let target: unknown;
-      let best = Infinity;
-      if (x.type === 'band') {
-        const band = x.scale as ScaleBand<string>;
-        band.domain().forEach((c) => {
-          const dist = Math.abs((band(c) ?? 0) + band.bandwidth() / 2 - px);
-          if (dist < best) [best, target] = [dist, c];
-        });
-      } else {
-        layers.forEach((e) => {
-          const rows = rowsOf(e);
+    const html = sharedHtml(latest, x);
+    // Built on the first hover: rows grouped by x once per paint, so a move is a bisect and a lookup.
+    let index: HoverIndex | undefined;
+    const build = (): HoverIndex => {
+      const band = x.type === 'band' ? (x.scale as ScaleBand<string>) : undefined;
+      const targets = new Map<unknown, unknown>();
+      const groups = new Map<unknown[], Map<unknown, unknown[]>>();
+      const by = layers.map((e) => {
+        const m = measured.get(e) as Measured;
+        const rows = (m.measure.rows ?? m.data) as unknown[];
+        let g = groups.get(rows); // layers sharing one rows array share its groups
+        if (!g) {
+          groups.set(rows, (g = new Map()));
           for (let i = 0; i < rows.length; i++) {
             if (!(i in rows)) continue;
-            const dist = Math.abs(x.position(rows[i]) - px);
-            if (dist < best) [best, target] = [dist, x.value(rows[i])];
+            const v = x.value(rows[i]);
+            const k = band ? String(v ?? '') : Number(keyOf(v));
+            if (!band && !Number.isFinite(k)) continue;
+            const list = g.get(k);
+            if (list) list.push(rows[i]);
+            else g.set(k, [rows[i]]);
+            if (!targets.has(k)) targets.set(k, v);
           }
-        });
-      }
-      if (best === Infinity) return null;
-      const same = (d: unknown) =>
-        x.type === 'band'
-          ? String(x.value(d) ?? '') === target
-          : keyOf(x.value(d)) === keyOf(target);
-      return { target, datums: layers.map((e) => rowsOf(e).filter(same)) };
+        }
+        return g;
+      });
+      const keys = band ? band.domain() : [...targets.keys()].sort((a, b) => (a as number) - (b as number));
+      const centres = band ? keys.map((c) => (band(c as string) ?? 0) + band.bandwidth() / 2) : undefined;
+      return { keys, centres, targets, by };
     };
     const move = (event: MouseEvent) => {
       const [px] = pointer(event, node);
-      const hit = hovered(px);
-      if (!hit) return;
-      const pos =
-        x.type === 'band'
-          ? ((x.scale as ScaleBand<string>)(String(hit.target)) ?? Number.NaN) + x.bandwidth / 2
-          : (x.scale as unknown as (v: unknown) => number)(hit.target);
+      const { keys, centres, targets, by } = (index ??= build());
+      if (!keys.length) return;
+      // A continuous x is compared in data space, so the index survives zoom.
+      const i = centres
+        ? centre(centres, px)
+        : centre(keys as number[], (x.scale as ScaleContinuousNumeric<number, number>).invert(px));
+      const key = keys[i];
+      const hit = { target: centres ? key : targets.get(key), datums: by.map((g) => g.get(key) ?? NONE) };
+      const pos = centres
+        ? centres[i]
+        : (x.scale as unknown as (v: unknown) => number)(hit.target);
       layers.forEach((e, i) => e.paint?.hover?.({ x: hit.target, px: pos, datums: hit.datums[i] }));
       if (mode === 'nearest') {
         const datum = hit.datums.find((list) => list.length)?.[0];
@@ -233,7 +249,7 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
           (e.paint?.tooltipRows?.(hit.datums[layer]) ?? []).map((r) => ({ ...r, layer })),
         ),
       };
-      tooltip.show(event, payload, sharedHtml(latest().tooltip || undefined, x));
+      tooltip.show(event, payload, html);
     };
     svg
       .on('mouseover', move)

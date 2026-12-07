@@ -265,6 +265,33 @@ describe('ChartFrame (#101)', () => {
     expect(document.getElementById('tooltip-cf-tip3')?.style.opacity ?? '0').not.toBe('1');
   });
 
+  it('hover groups rows once per paint and picks the nearest x, and skips a NaN x', () => {
+    let reads = 0;
+    const row = (x: number, v: number) => ({
+      get x() {
+        reads += 1;
+        return x;
+      },
+      v,
+    });
+    const data = [row(0, 1), row(10, 2), row(Number.NaN, 3), row(20, 4)] as unknown as Row[];
+    const html = vi.fn(() => '');
+    render(
+      <ChartFrame id='cf-hover' style={style} data={data} x={{ type: 'linear', key: 'x' }} tooltip={{ html }}>
+        <Dots y='v' />
+      </ChartFrame>,
+    );
+    const at = (clientX: number) => fireEvent.mouseMove(svgOf('cf-hover'), { clientX, clientY: 100 });
+    const lastX = () => (html.mock.calls.at(-1) as unknown as [{ x: number }])[0].x;
+    at(300); // plot 40..560 over [0, 20]: 300 is x = 10
+    expect(lastX()).toBe(10);
+    const after = reads;
+    at(560);
+    at(40);
+    expect(lastX()).toBe(0);
+    expect(reads).toBe(after); // no row is read again by a move
+  });
+
   it('a linear x reverses its range with reverse', () => {
     const data = [
       { name: 'a', x: 0, v: 1 },

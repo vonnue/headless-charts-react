@@ -1,3 +1,4 @@
+import { extent } from 'd3-array';
 import { scaleLinear, scaleLog } from 'd3-scale';
 
 /**
@@ -141,4 +142,37 @@ export const niceDomain = (
   const dLo = resolveBound(start, niced[0]);
   const dHi = resolveBound(end, niced[1]);
   return dLo === dHi ? zeroSpread(dLo, scale) : [dLo, dHi];
+};
+
+/**
+ * The continuous extent of `value` over one or more row lists, with finite
+ * `start` / `end` pins winning (#148). Shared by every chart whose x domain
+ * is "data extent, then pin" (LineChart and BarChart through `ChartFrame`).
+ *
+ * - Sparse holes are skipped, as with `Array#map`.
+ * - Rows are walked only when an end is unpinned, so an accessor such as
+ *   `x.convert` never runs when both ends are pinned.
+ * - Several lists (one per layer) give the union of their extents.
+ * - `null` / `undefined` values are ignored; an unpinned end with no values
+ *   is `undefined`.
+ */
+export const pinnedExtent = <T, V extends number | string | Date>(
+  lists: readonly (readonly T[])[],
+  value: (d: T) => V | null | undefined,
+  start?: unknown,
+  end?: unknown
+): [number | V | undefined, number | V | undefined] => {
+  const startPinned = isFiniteNumber(start);
+  const endPinned = isFiniteNumber(end);
+  let lo: V | undefined;
+  let hi: V | undefined;
+  if (!startPinned || !endPinned) {
+    const present = function* (): Generator<V | null | undefined> {
+      for (const list of lists) {
+        for (let i = 0; i < list.length; i++) if (i in list) yield value(list[i]);
+      }
+    };
+    [lo, hi] = extent(present() as Iterable<number>) as unknown as [V | undefined, V | undefined];
+  }
+  return [startPinned ? start : lo, endPinned ? end : hi];
 };

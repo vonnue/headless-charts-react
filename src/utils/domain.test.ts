@@ -2,6 +2,7 @@ import { scaleLog } from 'd3-scale';
 import { describe, expect, it } from 'vitest';
 
 import {
+  pinnedExtent,
   clampToDomain,
   isFiniteNumber,
   niceDomain,
@@ -343,5 +344,31 @@ describe('niceDomain', () => {
     expect(() => scaleLog().domain([lo, hi]).ticks()).toThrow(RangeError);
     expect(logTickValues(lo, hi)).toEqual([lo, hi]);
     expect(logTickValues(1, 100)).toEqual(scaleLog().domain([1, 100]).ticks());
+  });
+});
+
+describe('pinnedExtent (#148)', () => {
+  const rows = [{ x: 3 }, { x: 1 }, { x: 7 }];
+
+  it('unions the extents of several lists and skips holes and nulls', () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse = [{ x: 9 }, , { x: null }] as Array<{ x: number | null }>;
+    expect(pinnedExtent([rows, sparse], (d) => d.x)).toEqual([1, 9]);
+  });
+
+  it('lets finite pins win and ignores non-finite ones', () => {
+    expect(pinnedExtent([rows], (d) => d.x, 0, Number.NaN)).toEqual([0, 7]);
+    expect(pinnedExtent([rows], (d) => d.x, undefined, 10)).toEqual([1, 10]);
+  });
+
+  it('does not walk the rows when both ends are pinned', () => {
+    const value = () => {
+      throw new Error('should not run');
+    };
+    expect(pinnedExtent([rows], value, 2, 5)).toEqual([2, 5]);
+  });
+
+  it('returns undefined ends for no values', () => {
+    expect(pinnedExtent([[]], (d: { x: number }) => d.x)).toEqual([undefined, undefined]);
   });
 });

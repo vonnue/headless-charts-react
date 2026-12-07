@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import { max, min } from 'd3-array';
 
+import { sanitizeId } from './context';
 import ChartFrame, { Axis, ReferenceLine, useChartFrame, type ChartFrameLayer, type YSide } from '.';
 
 // #101: the frame's own contract, exercised with a minimal custom layer.
@@ -88,8 +89,10 @@ describe('ChartFrame (#101)', () => {
     );
     const svg = svgOf('cf one.1');
     expect(svg.querySelectorAll('clipPath')).toHaveLength(1);
-    expect(svg.querySelector('clipPath')?.id).toBe('cf_one_1-plot-clip');
-    expect(svg.querySelector('circle')?.getAttribute('clip-path')).toBe('url(#cf_one_1-plot-clip)');
+    const clipId = svg.querySelector('clipPath')?.id as string;
+    expect(clipId).toMatch(/^cf_one_1-[a-z0-9]+-plot-clip$/);
+    expect(clipId).not.toBe(`${sanitizeId('cf_one.1')}-plot-clip`);
+    expect(svg.querySelector('circle')?.getAttribute('clip-path')).toBe(`url(#${clipId})`);
     expect(Array.from(svg.querySelectorAll(':scope > g > g')).map((g) => g.getAttribute('data-layer'))).toEqual([
       'dots',
       'axis',

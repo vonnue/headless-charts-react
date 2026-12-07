@@ -3,8 +3,14 @@ import { createContext, useContext, useRef, useState, type RefObject } from 'rea
 import useIsomorphicLayoutEffect from '@/hooks/useIsomorphicLayoutEffect';
 import type { ChartFrameLayer, LayerPaint } from './types';
 
-/** A DOM-safe id for `clipPath` references; legal ids are unchanged. */
-export const sanitizeId = (id: string) => String(id).replace(/[^A-Za-z0-9_-]+/g, '_');
+/**
+ * A DOM-safe id for `clipPath` references. Legal ids are unchanged; others
+ * get a hash suffix so `"a b"` and `"a_b"` do not share a clip.
+ */
+export const sanitizeId = (id: string) => {
+  const safe = String(id).replace(/[^A-Za-z0-9_-]+/g, '_');
+  return safe === id ? safe : `${safe}-${[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
+};
 
 const ids = new WeakMap<object, number>();
 let nextId = 0;

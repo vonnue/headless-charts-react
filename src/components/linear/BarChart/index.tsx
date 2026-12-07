@@ -374,9 +374,17 @@ const prepare = (p: BarMarksProps, ctx: MeasureContext) => {
   };
 };
 
+type Prepared = ReturnType<typeof prepare>;
+/** `measure` prepares once per paint; `draw` reads it back through `ctx.measure`. */
+const prepared = new WeakMap<LayerMeasure, Prepared>();
+
 const measureBars = (p: BarMarksProps, ctx: MeasureContext): LayerMeasure => {
   const s = prepare(p, ctx);
-  if (!s) return { rows: [] };
+  if (!s) {
+    const empty: LayerMeasure = { rows: [] };
+    prepared.set(empty, null);
+    return empty;
+  }
   const { data, series, stacked, segments, layout, diverging } = s;
   const valueOf = (d: Row, key: string) => {
     const v = num(d, key);
@@ -416,7 +424,7 @@ const measureBars = (p: BarMarksProps, ctx: MeasureContext): LayerMeasure => {
       `[headless-charts] ${s.chartName}#${s.id}: '100%' stacking treats negative values as 0.`,
     );
   }
-  return {
+  const measure: LayerMeasure = {
     rows: data,
     barLike: true,
     value: { lo, hi, zeroBaseline: true, share: layout === '100%' },
@@ -428,10 +436,15 @@ const measureBars = (p: BarMarksProps, ctx: MeasureContext): LayerMeasure => {
       centerTitle: layout === 'diverging',
     }),
   };
+  prepared.set(measure, s);
+  return measure;
 };
 
 const drawBars = (p: BarMarksProps, ctx: DrawContext): LayerPaint | void => {
-  const s = prepare(p, { ...ctx, x: ctx.scales.x.config, y: (ctx.y as FrameScale).config });
+  const cached = ctx.measure && prepared.has(ctx.measure);
+  const s = cached
+    ? prepared.get(ctx.measure as LayerMeasure)
+    : prepare(p, { ...ctx, x: ctx.scales.x.config, y: (ctx.y as FrameScale).config });
   if (!s || !ctx.y) return;
   const { chartName, id, isVertical, data, series, layout, stacked, segments, diverging } = s;
   const label = p.dataLabel as BarDataLabel<Row> | undefined;

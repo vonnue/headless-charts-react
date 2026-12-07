@@ -83,11 +83,15 @@ export const buildScale = (
     }
     const value = field(config.key);
     const categories = new Set<string>();
-    categoryMembers.forEach((m, i) =>
+    const walked = new Set<unknown>();
+    categoryMembers.forEach((m, i) => {
+      // Layers sharing one rows array are walked once.
+      if (!m.measure.categories && walked.has(rows[i])) return;
+      walked.add(rows[i]);
       (m.measure.categories ?? rows[i].map((d) => String(value(d) ?? ''))).forEach((c) =>
         categories.add(c),
-      ),
-    );
+      );
+    });
     const scale = scaleBand<string>()
       .domain([...categories])
       .range(range)

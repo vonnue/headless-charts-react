@@ -96,6 +96,17 @@ describe('ChartFrame composition (#101)', () => {
     expect(warn.mock.calls.flat().join(' ')).toContain('it draws nothing');
   });
 
+  it('a dual-axis LineChart calls x.convert once per row; pinned ends call it never', () => {
+    const data = [{ t: 1, a: 1, b: 2 }, { t: 2, a: 2, b: 3 }, { t: 3, a: 3, b: 1 }];
+    const y = [{ key: 'a' }, { key: 'b', axis: { location: 'right' as const } }];
+    const convert = vi.fn((d: { t: number }) => d.t);
+    render(<LineChart id='cmp-conv' style={style} data={data} x={{ key: 't', convert }} y={y} />);
+    expect(convert).toHaveBeenCalledTimes(data.length);
+    convert.mockClear();
+    render(<LineChart id='cmp-conv2' style={style} data={data} x={{ key: 't', convert, start: 0, end: 4 }} y={y} />);
+    expect(convert).not.toHaveBeenCalled();
+  });
+
   it('LineChart with the x axis on top flips the y range (bump charts)', () => {
     const ranks = [
       { year: 1, a: 1, b: 2 },

@@ -152,7 +152,8 @@ export const niceDomain = (
  * - Sparse holes are skipped, as with `Array#map`.
  * - Rows are walked only when an end is unpinned, so an accessor such as
  *   `x.convert` never runs when both ends are pinned.
- * - Several lists (one per layer) give the union of their extents.
+ * - Several lists (one per layer) give the union of their extents; a list
+ *   passed twice (layers sharing the frame's data) is walked once.
  * - `null` / `undefined` values are ignored; an unpinned end with no values
  *   is `undefined`.
  */
@@ -168,7 +169,7 @@ export const pinnedExtent = <T, V extends number | string | Date>(
   let hi: V | undefined;
   if (!startPinned || !endPinned) {
     const present = function* (): Generator<V | null | undefined> {
-      for (const list of lists) {
+      for (const list of new Set(lists)) {
         for (let i = 0; i < list.length; i++) if (i in list) yield value(list[i]);
       }
     };

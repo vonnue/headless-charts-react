@@ -1,5 +1,5 @@
 import { scaleLog } from 'd3-scale';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   pinnedExtent,
@@ -366,6 +366,12 @@ describe('pinnedExtent (#148)', () => {
       throw new Error('should not run');
     };
     expect(pinnedExtent([rows], value, 2, 5)).toEqual([2, 5]);
+  });
+
+  it('walks a list passed twice once', () => {
+    const value = vi.fn((d: { x: number }) => d.x);
+    expect(pinnedExtent([rows, rows], value)).toEqual([1, 7]);
+    expect(value).toHaveBeenCalledTimes(rows.length);
   });
 
   it('returns undefined ends for no values', () => {

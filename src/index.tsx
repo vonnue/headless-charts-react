@@ -24,6 +24,28 @@ export type {
   ColumnChartStackedProps,
 } from '@/components/linear/BarChart';
 export { default as BarChartStacked } from '@/components/linear/BarChartStacked';
+
+// Composition (#101): one frame, shared scales, several marks
+export { default as ChartFrame } from '@/components/ChartFrame';
+export { Axis, ReferenceLine, useChartFrame } from '@/components/ChartFrame';
+export type {
+  AxisProps,
+  BandScaleConfig,
+  ChartFrameLayer,
+  ChartFrameProps,
+  ChartFrameTooltipDatum,
+  ChartFrameTooltipRow,
+  ChartScale,
+  ChartScaleType,
+  DrawContext,
+  FrameScale,
+  LayerMeasure,
+  LayerPaint,
+  LinearScaleConfig,
+  ReferenceLineProps,
+  ScaleAxis,
+  TimeScaleConfig,
+} from '@/components/ChartFrame';
 export { default as LollipopChart } from '@/components/linear/LollipopChart';
 export type {
   LollipopChartProps,

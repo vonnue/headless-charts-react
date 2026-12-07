@@ -18,7 +18,7 @@ describe('BarChart.Marks prepares its layer once per paint (#101)', () => {
         style={{ width: '400px', height: '300px' }}
         data={data}
         x={{ key: 'score', bin: { count: 2 } }}
-        y={{ key: 'score' }}
+        y={[{ key: 'count' }]}
       />,
     );
     expect(document.querySelectorAll('#prep-bin rect.fill-current').length).toBeGreaterThan(0);

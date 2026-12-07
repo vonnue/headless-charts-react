@@ -15,6 +15,8 @@ export type {
   BarChartProps,
   BarChartVerticalProps,
   BarDataLabel,
+  BarMarksProps,
+  BarMarksSeries,
   BarReferenceLine,
   BarSeriesConfig,
   BarStacking,

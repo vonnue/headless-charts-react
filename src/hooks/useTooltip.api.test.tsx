@@ -159,3 +159,29 @@ describe('useTooltip server rendering', () => {
     }
   });
 });
+
+describe('useTooltip offset and style (#101)', () => {
+  const show = (props: Parameters<typeof useTooltip>[0]) => {
+    const { result } = renderHook(() => useTooltip({ id: ID, ...props }));
+    result.current.onMouseOver(new MouseEvent('mouseover', { clientX: 5, clientY: 7 }), { a: 1 });
+    return el() as HTMLDivElement;
+  };
+
+  it('keeps the default +10/+20 offset and ignores tooltip.style unless asked', () => {
+    const div = show({ tooltip: { style: { color: 'red' } } });
+    expect({ left: div.style.left, top: div.style.top, color: div.style.color }).toEqual({
+      left: '15px',
+      top: '27px',
+      color: '',
+    });
+  });
+
+  it('honours offset and applies tooltip.style with applyStyle', () => {
+    const div = show({ tooltip: { style: { color: 'red' } }, offset: { y: 10 }, applyStyle: true });
+    expect({ left: div.style.left, top: div.style.top, color: div.style.color }).toEqual({
+      left: '15px',
+      top: '17px',
+      color: 'red',
+    });
+  });
+});

@@ -1365,11 +1365,11 @@ describe('SunburstChart', () => {
       'radial treemap',
       'multi-level pie chart',
     ]) {
-      expect(resolveChartRequest(alias)?.chart.name).toBe('SunburstChart');
+      expect(resolveChartRequest(alias)?.chart?.name).toBe('SunburstChart');
     }
-    expect(resolveChartRequest('sunburst-style profile')?.chart.name).toBe('PizzaChart');
+    expect(resolveChartRequest('sunburst-style profile')?.chart?.name).toBe('PizzaChart');
     const ring = resolveChartRequest('ring chart');
-    expect(ring?.chart.name).toBe('PieChart');
+    expect(ring?.chart?.name).toBe('PieChart');
     expect(ring?.variant).toBeTruthy();
 
     const meta = resolveChartRequest('SunburstChart')?.chart;

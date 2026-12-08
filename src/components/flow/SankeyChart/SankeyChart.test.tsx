@@ -661,15 +661,15 @@ describe('SankeyChart', () => {
 
   it('32: catalog aliases, category, form and decision tree', () => {
     for (const alias of ['sankey', 'sankey diagram', 'sankey chart', 'flow diagram', 'alluvial diagram'])
-      expect(resolveChartRequest(alias)?.chart.name).toBe('SankeyChart');
-    expect(resolveChartRequest('network graph')?.chart.name).toBe('Network');
-    expect(resolveChartRequest('node-link diagram')?.chart.name).toBe('Network');
+      expect(resolveChartRequest(alias)?.chart?.name).toBe('SankeyChart');
+    expect(resolveChartRequest('network graph')?.chart?.name).toBe('Network');
+    expect(resolveChartRequest('node-link diagram')?.chart?.name).toBe('Network');
     for (const other of ['heatmap', 'slope chart', 'combo chart', 'funnel'])
-      expect(resolveChartRequest(other)?.chart.name).not.toBe('SankeyChart');
-    const meta = resolveChartRequest('SankeyChart')!.chart;
-    expect(meta.category).toBe('flow');
-    expect(meta.data.form).toBe('graph');
-    expect(meta.intents[0]).toBe('connection');
+      expect(resolveChartRequest(other)?.chart?.name).not.toBe('SankeyChart');
+    const meta = resolveChartRequest('SankeyChart')?.chart;
+    expect(meta?.category).toBe('flow');
+    expect(meta?.data.form).toBe('graph');
+    expect(meta?.intents[0]).toBe('connection');
     const branch = decisionTree.find((b) => b.intent === 'connection')!;
     expect(branch.options.map((o) => o.name)).toContain('SankeyChart');
   });

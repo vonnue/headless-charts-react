@@ -1355,22 +1355,25 @@ describe('ParallelCoordinatesChart', () => {
     expect(svg.querySelectorAll('[data-testid="pc-axis"]')).toHaveLength(2);
   });
 
-  it("34: the four aliases resolve to ParallelCoordinatesChart and do not collide with RadarChart's aliases, Comet's 'slope chart', Waffle's 'heatmap' or the dual-axis 'combo chart'; meta.category is 'distribution', and primary intent profile is on that decisionTree branch", () => {
+  it("34: the four aliases resolve to ParallelCoordinatesChart and do not collide with RadarChart's aliases, Comet's 'slope chart', Waffle's 'heatmap' or the 'combo chart' recipe; meta.category is 'distribution', and primary intent profile is on that decisionTree branch", () => {
     for (const alias of [
       'parallel coordinates',
       'parallel coordinates plot',
       'parallel coordinates chart',
       'parallel plot',
     ])
-      expect(resolveChartRequest(alias)?.chart.name).toBe('ParallelCoordinatesChart');
+      expect(resolveChartRequest(alias)?.chart?.name).toBe('ParallelCoordinatesChart');
 
-    expect(resolveChartRequest('spider chart')?.chart.name).toBe('RadarChart');
-    expect(resolveChartRequest('star chart')?.chart.name).toBe('RadarChart');
-    expect(resolveChartRequest('kiviat diagram')?.chart.name).toBe('RadarChart');
-    expect(resolveChartRequest('polar chart')?.chart.name).toBe('RadarChart');
-    expect(resolveChartRequest('slope chart')?.chart.name).toBe('CometPlot');
-    expect(resolveChartRequest('heatmap')?.chart.name).toBe('WaffleChart');
-    expect(resolveChartRequest('combo chart')?.chart.name).toBe('LineChart');
+    expect(resolveChartRequest('spider chart')?.chart?.name).toBe('RadarChart');
+    expect(resolveChartRequest('star chart')?.chart?.name).toBe('RadarChart');
+    expect(resolveChartRequest('kiviat diagram')?.chart?.name).toBe('RadarChart');
+    expect(resolveChartRequest('polar chart')?.chart?.name).toBe('RadarChart');
+    expect(resolveChartRequest('slope chart')?.chart?.name).toBe('CometPlot');
+    expect(resolveChartRequest('heatmap')?.chart?.name).toBe('WaffleChart');
+    const combo = resolveChartRequest('combo chart');
+    expect(combo?.recipe?.name).toBe(
+      'Bars + line',
+    );
     for (const alias of [
       'spider chart',
       'star chart',
@@ -1380,7 +1383,7 @@ describe('ParallelCoordinatesChart', () => {
       'heatmap',
       'combo chart',
     ])
-      expect(resolveChartRequest(alias)?.chart.name).not.toBe(
+      expect(resolveChartRequest(alias)?.chart?.name).not.toBe(
         'ParallelCoordinatesChart'
       );
 

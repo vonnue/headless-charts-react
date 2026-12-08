@@ -813,9 +813,9 @@ describe('FunnelChart', () => {
   });
 
   it('22: catalog — aliases resolve to FunnelChart; no reserved collisions; category flow; composition intent listed', () => {
-    expect(resolveChartRequest('funnel')?.chart.name).toBe('FunnelChart');
-    expect(resolveChartRequest('funnel chart')?.chart.name).toBe('FunnelChart');
-    expect(resolveChartRequest('conversion funnel')?.chart.name).toBe(
+    expect(resolveChartRequest('funnel')?.chart?.name).toBe('FunnelChart');
+    expect(resolveChartRequest('funnel chart')?.chart?.name).toBe('FunnelChart');
+    expect(resolveChartRequest('conversion funnel')?.chart?.name).toBe(
       'FunnelChart'
     );
 
@@ -824,14 +824,14 @@ describe('FunnelChart', () => {
     expect(meta?.intents[0]).toBe('composition');
 
     // Reserved / colliding names must not resolve to FunnelChart.
-    expect(resolveChartRequest('heatmap')?.chart.name).not.toBe('FunnelChart');
-    expect(resolveChartRequest('combo chart')?.chart.name).not.toBe(
+    expect(resolveChartRequest('heatmap')?.chart?.name).not.toBe('FunnelChart');
+    expect(resolveChartRequest('combo chart')?.chart?.name).not.toBe(
       'FunnelChart'
     );
-    expect(resolveChartRequest('slope chart')?.chart.name).not.toBe(
+    expect(resolveChartRequest('slope chart')?.chart?.name).not.toBe(
       'FunnelChart'
     );
-    expect(resolveChartRequest('waterfall')?.chart.name).not.toBe(
+    expect(resolveChartRequest('waterfall')?.chart?.name).not.toBe(
       'FunnelChart'
     );
 

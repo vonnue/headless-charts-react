@@ -4,7 +4,7 @@
 
 This file exists so that picking a chart is a lookup, not a guess. Start from the question the data is being used to answer, narrow with the decision table, then read that chart’s entry for its data shape and its limits.
 
-The same information is available programmatically: `import { chartCatalog, decisionTree } from "@headless-charts/react"`, or read `catalog.json` from the package root.
+The same information is available programmatically: `import { chartCatalog, catalogRecipes, decisionTree } from "@headless-charts/react"`, or read `catalog.json` from the package root.
 
 ## Rules that apply to every chart
 
@@ -28,6 +28,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | AreaChart, area graph, stacked area chart, mountain chart | [`AreaChart`](#areachart) | Base component, no extra configuration |
 | BarChart, bar chart, bar graph, column chart, column graph, vertical bar chart, grouped bar chart, grouped column chart, clustered column chart, clustered bar chart | [`BarChart`](#barchart) | Base component, no extra configuration |
 | BarChartStacked | [`BarChart`](#barchart) | Wrapper component: same as `<BarChart orientation="horizontal" stacking={{ type: "normal" }}>` (Horizontal stacked bar chart) |
+| Bars + line, combo chart, bar and line chart, dual axis bar line | [composition](#bars-line) | Composes a bar series and a line series on shared scales with ChartFrame: one x, a second y on the right, and one tooltip. |
 | Binned 2D histogram, binned heatmap, two-dimensional histogram | [`WaffleChart`](#wafflechart) | Set `bin` on `x` and/or `y`; each cell then shows the count for that (xBin, yBin) pair rather than a value from the data. |
 | Binned box plot, box plot from raw data, grouped distribution plot, binned box plot (vertical), vertical box plot from raw data, distribution by band | [`BoxPlot`](#boxplot) | Set `bin` on the category-axis config (`x` in vertical, `y` in horizontal) and pass `valueKey` naming the field to summarise. Both are needed: the statistic keys on the value axis are then computed internally and can be omitted (any given are ignored). `bin` without `valueKey` is ignored, and the value axis still needs `minKey`, `maxKey`, `boxStart`, `boxEnd` and `midKey`. Use `bin.thresholds` for explicit band edges. |
 | BoxPlot, box plot, box and whisker plot, box and whisker chart, box chart, quartile plot, vertical box plot | [`BoxPlot`](#boxplot) | Base component, no extra configuration |
@@ -47,7 +48,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | Diverging bar chart, tornado chart, bidirectional bar chart, deviation chart | [`BarChart`](#barchart) | Supply negative values in the data, set `start`/`end` on the series to pin a symmetric axis, and style with `className` plus `classNameNegative`. The example is horizontal. |
 | Diverging stacked bar chart, likert chart, likert scale chart, diverging stacked column chart | [`BarChart`](#barchart) | Set `stacking={{ type: 'diverging', negative: ['strongly_disagree', 'disagree'], neutral: 'neutral' }}`. List series in scale order; the last `negative` key and the first positive key touch 0; `neutral` is split across 0; `percent: true` normalises each row to 100%. The example is horizontal. Use a diverging palette (RdBu, BrBG) with grey for neutral. |
 | Donut chart, doughnut chart, ring chart | [`PieChart`](#piechart) | Set `innerRadius` above 0. Values are a fraction of `outerRadius`, so `innerRadius={0.5}` hollows half the radius. |
-| Dual-axis line chart, two axis chart, secondary axis chart, combo chart | [`LineChart`](#linechart) | Give the second series `axis: { location: "right" }` and widen `margin.right`. Label the scales with `yLeftLabel` and `yRightLabel`. |
+| Dual-axis line chart, two axis chart, secondary axis chart | [`LineChart`](#linechart) | Give the second series `axis: { location: "right" }` and widen `margin.right`. Label the scales with `yLeftLabel` and `yRightLabel`. |
 | FunnelChart, funnel, funnel chart, conversion funnel | [`FunnelChart`](#funnelchart) | Base component, no extra configuration |
 | Gantt chart, gantt, schedule chart, project timeline, swimlane chart | [`TimeLineChart`](#timelinechart) | Pass both `events.startKey` and `events.endKey` with `events.isTime: true`, and set `y` to the lane key. Spans render as rects; overlapping work in a lane is visible as stacked bars. |
 | Histogram, frequency distribution, binned column chart, frequency chart | [`BarChart`](#barchart) | Set `x={{ key: "score", bin: { count: 8 } }}` and `y={[{ key: "count" }]}`. Pass the raw rows as `data` — binning and counting happen internally. Use `bin.thresholds` for explicit edges. |
@@ -94,6 +95,33 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | Waterfall chart, waterfall, bridge chart, cascade chart, flying bricks chart | [`BarChart`](#barchart) | Set `waterfall` (or `waterfall={{ padding: 4 }}` to narrow the steps). Each series becomes its own step within the category, starting where the previous one ended. `waterfall` wins over `stacking`. |
 
 Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `y.min` / `y.max` (vertical, replaced by `y.start` / `y.end`) and `x.min` / `x.max` (horizontal, replaced by `x.start` / `x.end`).
+
+## Recipes
+
+These are composition snippets, not a component of their own. Import `ChartFrame`, `Axis`, and the `Marks` you use from `@headless-charts/react`, then copy the example.
+
+### Bars + line
+
+Composes a bar series and a line series on shared scales with ChartFrame: one x, a second y on the right, and one tooltip.
+
+**Also called:** combo chart, bar and line chart, dual axis bar line
+
+```tsx
+<ChartFrame
+  id="revenue-vs-margin"
+  className="w-full h-64"
+  data={data}
+  x={{ type: 'band', key: 'month' }}
+  y={{ left: { type: 'linear', start: 0 }, right: { type: 'linear' } }}
+  margin={{ right: 50 }}
+>
+  <BarChart.Marks y={[{ key: 'revenue', className: 'text-blue-500' }]} />
+  <LineChart.Marks y={[{ key: 'margin', className: 'text-amber-500' }]} yAxis="right" />
+  <Axis side="bottom" />
+  <Axis side="left" />
+  <Axis side="right" tickFormat=".0%" />
+</ChartFrame>
+```
 
 ## Decision table
 
@@ -799,6 +827,7 @@ Stacked columns on a real date axis, spaced by elapsed time.
 - [`SpineChart`](#spinechart) — two opposing measures per category
 - [`LineChart`](#linechart) — the axis is continuous time with many points
 - [`BoxPlot`](#boxplot) — groups should be compared by summary statistics rather than the full distribution
+- [`Bars + line`](#bars-line) — a line should be overlaid on the bars, e.g. a rate against a volume
 
 ### LineChart
 
@@ -918,7 +947,7 @@ Joins points with horizontal and vertical segments rather than diagonals, showin
 
 Plots two series against independent left and right scales so measures in different units can share one plot.
 
-**Also called:** two axis chart, secondary axis chart, combo chart
+**Also called:** two axis chart, secondary axis chart
 
 **Configuration:** Give the second series `axis: { location: "right" }` and widen `margin.right`. Label the scales with `yLeftLabel` and `yRightLabel`.
 
@@ -983,6 +1012,7 @@ A line chart whose x axis parses real dates rather than treating the key as a pl
 - [`TimeLineChart`](#timelinechart) — plotting events and durations rather than a continuous measure
 - [`ScatterPlot`](#scatterplot) — the x axis is a measure rather than time, and points should not be joined
 - [`SparklineChart`](#sparklinechart) — more than ~8 series would overplot; one comparable row per series
+- [`Bars + line`](#bars-line) — one series is a volume or count that should be drawn as bars, not a second line
 
 ### LollipopChart
 

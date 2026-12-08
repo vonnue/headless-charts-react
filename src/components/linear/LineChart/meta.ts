@@ -46,6 +46,7 @@ const meta: ChartMeta = {
     { name: 'TimeLineChart', when: 'plotting events and durations rather than a continuous measure' },
     { name: 'ScatterPlot', when: 'the x axis is a measure rather than time, and points should not be joined' },
     { name: 'SparklineChart', when: 'more than ~8 series would overplot; one comparable row per series' },
+    { name: 'Bars + line', when: 'one series is a volume or count that should be drawn as bars, not a second line' },
   ],
   requiredProps: ['id', 'data', 'x', 'y'],
   example: `<LineChart
@@ -119,7 +120,7 @@ const y = [
     {
       kind: 'chart-type',
       name: 'Dual-axis line chart',
-      aliases: ['two axis chart', 'secondary axis chart', 'combo chart'],
+      aliases: ['two axis chart', 'secondary axis chart'],
       summary:
         'Plots two series against independent left and right scales so measures in different units can share one plot.',
       how: 'Give the second series `axis: { location: "right" }` and widen `margin.right`. Label the scales with `yLeftLabel` and `yRightLabel`.',

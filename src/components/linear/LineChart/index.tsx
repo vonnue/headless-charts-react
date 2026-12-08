@@ -390,6 +390,8 @@ const NEAREST: FrameInternals = { pointer: 'nearest', tooltipOffset: { x: 10, y:
  *   should not be joined
  * @see SparklineChart — more than ~8 series would overplot; one
  *   comparable row per series
+ * @see Bars + line — one series is a volume or count that should be drawn
+ *   as bars, not a second line
  */
 /* catalog:end */
 const LineChart = <TData = any,>({

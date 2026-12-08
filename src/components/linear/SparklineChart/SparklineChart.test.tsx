@@ -877,7 +877,7 @@ describe('SparklineChart', () => {
     const aliases = ['sparkline', 'sparklines', 'sparkline chart', 'tufte sparkline', 'word-sized line chart'];
     expect(meta.aliases).toStrictEqual(aliases);
     aliases.forEach((alias) => {
-      expect(resolveChartRequest(alias)?.chart.name).toBe('SparklineChart');
+      expect(resolveChartRequest(alias)?.chart?.name).toBe('SparklineChart');
       const claimants = chartCatalog.filter(
         (c) =>
           c.aliases.includes(alias) ||

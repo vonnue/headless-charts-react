@@ -888,11 +888,11 @@ describe('TreemapChart', () => {
   });
 
   it('25: catalog — aliases resolve; no reserved collisions; category distribution; form hierarchy; composition intent; Sunburst aliases not claimed', () => {
-    expect(resolveChartRequest('treemap')?.chart.name).toBe('TreemapChart');
-    expect(resolveChartRequest('squarified treemap')?.chart.name).toBe(
+    expect(resolveChartRequest('treemap')?.chart?.name).toBe('TreemapChart');
+    expect(resolveChartRequest('squarified treemap')?.chart?.name).toBe(
       'TreemapChart'
     );
-    expect(resolveChartRequest('rectangular tree map')?.chart.name).toBe(
+    expect(resolveChartRequest('rectangular tree map')?.chart?.name).toBe(
       'TreemapChart'
     );
 
@@ -901,15 +901,15 @@ describe('TreemapChart', () => {
     expect(meta?.data.form).toEqual(['hierarchy', 'records']);
     expect(meta?.intents[0]).toBe('composition');
 
-    expect(resolveChartRequest('heatmap')?.chart.name).not.toBe('TreemapChart');
-    expect(resolveChartRequest('sunburst-style profile')?.chart.name).not.toBe(
+    expect(resolveChartRequest('heatmap')?.chart?.name).not.toBe('TreemapChart');
+    expect(resolveChartRequest('sunburst-style profile')?.chart?.name).not.toBe(
       'TreemapChart'
     );
-    expect(resolveChartRequest('sunburst')?.chart.name).not.toBe('TreemapChart');
-    expect(resolveChartRequest('sunburst chart')?.chart.name).not.toBe(
+    expect(resolveChartRequest('sunburst')?.chart?.name).not.toBe('TreemapChart');
+    expect(resolveChartRequest('sunburst chart')?.chart?.name).not.toBe(
       'TreemapChart'
     );
-    expect(resolveChartRequest('radial treemap')?.chart.name).not.toBe(
+    expect(resolveChartRequest('radial treemap')?.chart?.name).not.toBe(
       'TreemapChart'
     );
 

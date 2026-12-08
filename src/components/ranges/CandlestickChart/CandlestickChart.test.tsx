@@ -1053,7 +1053,7 @@ describe('CandlestickChart', () => {
     );
   });
 
-  it('31: catalog aliases resolve to CandlestickChart; ohlc aliases resolve to the OHLC chart variant; none collide with RangePlot, BoxPlot, LineChart, Waffle heatmap, Comet slope chart or dual-axis combo chart; meta.category is ranges and primary intent range is on the decisionTree range branch', () => {
+  it('31: catalog aliases resolve to CandlestickChart; ohlc aliases resolve to the OHLC chart variant; none collide with RangePlot, BoxPlot, LineChart, Waffle heatmap, Comet slope chart or the Bars + line combo recipe; meta.category is ranges and primary intent range is on the decisionTree range branch', () => {
     for (const alias of [
       'candlestick',
       'candlestick chart',
@@ -1062,16 +1062,16 @@ describe('CandlestickChart', () => {
       'financial chart',
     ]) {
       const resolved = resolveChartRequest(alias);
-      expect(resolved?.chart.name, alias).toBe('CandlestickChart');
+      expect(resolved?.chart?.name, alias).toBe('CandlestickChart');
       expect(resolved?.variant, alias).toBeUndefined();
     }
     for (const alias of ['ohlc', 'ohlc chart', 'ohlc bar chart', 'open-high-low-close chart']) {
       const resolved = resolveChartRequest(alias);
-      expect(resolved?.chart.name, alias).toBe('CandlestickChart');
+      expect(resolved?.chart?.name, alias).toBe('CandlestickChart');
       expect(resolved?.variant?.name, alias).toBe('OHLC chart');
     }
-    expect(resolveChartRequest('CandlestickChart')?.chart.category).toBe('ranges');
-    expect(resolveChartRequest('CandlestickChart')?.chart.intents[0]).toBe('range');
+    expect(resolveChartRequest('CandlestickChart')?.chart?.category).toBe('ranges');
+    expect(resolveChartRequest('CandlestickChart')?.chart?.intents[0]).toBe('range');
 
     const reserved: Record<string, string> = {
       'range plot': 'RangePlot',
@@ -1079,13 +1079,15 @@ describe('CandlestickChart', () => {
       'time series': 'LineChart',
       heatmap: 'WaffleChart',
       'slope chart': 'CometPlot',
-      'combo chart': 'LineChart',
     };
     for (const [name, chart] of Object.entries(reserved)) {
       const resolved = resolveChartRequest(name);
-      expect(resolved?.chart.name, name).not.toBe('CandlestickChart');
-      if (resolved) expect(resolved.chart.name, name).toBe(chart);
+      expect(resolved?.chart?.name, name).not.toBe('CandlestickChart');
+      if (resolved?.chart) expect(resolved.chart.name, name).toBe(chart);
     }
+    const combo = resolveChartRequest('combo chart');
+    expect(combo?.recipe?.name).toBe('Bars + line');
+    expect(combo?.chart?.name).not.toBe('CandlestickChart');
 
     const range = decisionTree.find((b) => b.intent === 'range');
     expect(range?.options.some((o) => o.name === 'CandlestickChart')).toBe(true);

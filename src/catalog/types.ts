@@ -102,9 +102,9 @@ export interface ChartDataSpec {
   rowCount?: Cardinality;
 }
 
-/** A related chart and the condition under which it is the better pick. */
+/** A related chart or recipe and the condition under which it is the better pick. */
 export interface ChartAlternative {
-  /** Component name — must resolve to another entry in the catalog. */
+  /** Component or recipe name — must resolve to a catalog chart or recipe. */
   name: string;
   when: string;
 }
@@ -141,12 +141,34 @@ export interface ChartOption {
   how: string;
 }
 
+/**
+ * A composition snippet, not a single component — e.g. a bars+line combo is a
+ * `ChartFrame` with `BarChart.Marks` and `LineChart.Marks`, not a `ComboChart`.
+ * Recipes live in `catalogRecipes`, not as `variants` on a `ChartMeta`.
+ */
+export interface CatalogRecipe {
+  kind: 'recipe';
+  /** Canonical name, e.g. "Bars + line". */
+  name: string;
+  /** Other names this composition is asked for by, lowercase. */
+  aliases: string[];
+  /** One sentence: what this composition shows. */
+  summary: string;
+  /** Minimal working JSX, copy-pasteable. */
+  example: string;
+}
+
 export type ChartVariant = NamedChartType | ChartOption;
 
 /** Narrows a variant to the specialised chart types. */
 export const isNamedChartType = (
   variant: ChartVariant,
 ): variant is NamedChartType => variant.kind === 'chart-type';
+
+/** Narrows a catalog entry to a composition recipe. */
+export const isCatalogRecipe = (
+  entry: { kind: string },
+): entry is CatalogRecipe => entry.kind === 'recipe';
 
 /** An exported component that renders this chart with some props pinned. */
 export interface ChartWrapper {

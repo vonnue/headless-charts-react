@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 // Imported as text rather than read with `fs` so this test needs no node types.
 import indexSource from '../index.tsx?raw';
 import {
+  catalogRecipes,
   chartCatalog,
   chartTypeIndex,
   chartWrapperIndex,
@@ -11,7 +12,8 @@ import {
   resolveChartRequest,
 } from '.';
 import { renderAgentsMarkdown, renderCatalogJson } from './render';
-import { isNamedChartType } from './types';
+import { isCatalogRecipe, isNamedChartType } from './types';
+import recipeExamplesSource from './recipes.example.tsx?raw';
 
 /**
  * Exports that are composition primitives, not charts: they have no meta.ts
@@ -81,9 +83,14 @@ describe('catalog integrity', () => {
   });
 
   it('only recommends alternatives that exist', () => {
+    const recipeNames = catalogRecipes.map((recipe) => recipe.name);
     const broken = chartCatalog.flatMap((chart) =>
       chart.alternatives
-        .filter((alternative) => !catalogNames.includes(alternative.name))
+        .filter(
+          (alternative) =>
+            !catalogNames.includes(alternative.name) &&
+            !recipeNames.includes(alternative.name),
+        )
         .map((alternative) => `${chart.name} -> ${alternative.name}`),
     );
     expect(broken, `Unresolvable alternatives: ${broken.join(', ')}`).toEqual([]);
@@ -166,6 +173,7 @@ describe('named chart types', () => {
     ]),
     // Wrapper names join the set: a wrapper name may not be claimed twice.
     ...wrapperNames,
+    ...catalogRecipes.flatMap((recipe) => [recipe.name, ...recipe.aliases]),
   ].map((name) => name.toLowerCase());
 
   it('has no name or alias claimed twice', () => {
@@ -202,6 +210,7 @@ describe('named chart types', () => {
     const collisions = [
       ...chartCatalog.flatMap((chart) => chart.aliases),
       ...chartTypeIndex.flatMap((entry) => entry.variant.aliases),
+      ...catalogRecipes.flatMap((recipe) => recipe.aliases),
     ].filter((alias) => wrappers.has(alias.toLowerCase()));
     expect(collisions).toEqual([]);
   });
@@ -227,22 +236,44 @@ describe('named chart types', () => {
   );
 
   it('resolves component names, chart aliases and specialised types alike', () => {
-    expect(resolveChartRequest('BarChart')?.chart.name).toBe('BarChart');
-    expect(resolveChartRequest('dumbbell chart')?.chart.name).toBe('RangePlot');
+    expect(resolveChartRequest('BarChart')?.chart?.name).toBe('BarChart');
+    expect(resolveChartRequest('dumbbell chart')?.chart?.name).toBe('RangePlot');
 
     const waterfall = resolveChartRequest('waterfall');
-    expect(waterfall?.chart.name).toBe('BarChart');
+    expect(waterfall?.chart?.name).toBe('BarChart');
     expect(waterfall?.variant?.name).toBe('Waterfall chart');
 
     const streamgraph = resolveChartRequest('  Stream Graph  ');
-    expect(streamgraph?.chart.name).toBe('AreaChart');
+    expect(streamgraph?.chart?.name).toBe('AreaChart');
     expect(streamgraph?.variant?.how).toContain('streamgraph');
 
     expect(resolveChartRequest('not a real chart')).toBeUndefined();
   });
 
-  // The union makes this unrepresentable in TypeScript; the check exists because
-  // the same shape ships as catalog.json, which nothing type-checks on the way in.
+  it('resolves combo-chart aliases to the Bars + line recipe, not LineChart', () => {
+    for (const request of [
+      'combo chart',
+      'bar and line chart',
+      'dual axis bar line',
+      'Bars + line',
+    ]) {
+      const resolved = resolveChartRequest(request);
+      expect(resolved?.recipe?.name, request).toBe('Bars + line');
+      expect(resolved?.chart, request).toBeUndefined();
+      expect(resolved?.recipe?.example, request).toContain('<ChartFrame');
+      expect(resolved?.recipe?.example, request).toContain('<BarChart.Marks');
+      expect(resolved?.recipe?.example, request).toContain('<LineChart.Marks');
+      expect(resolved?.recipe?.example, request).toContain('<Axis');
+    }
+
+    const dual = resolveChartRequest('two axis chart');
+    expect(dual?.chart?.name).toBe('LineChart');
+    expect(dual?.variant?.name).toBe('Dual-axis line chart');
+    const secondary = resolveChartRequest('secondary axis chart');
+    expect(secondary?.chart?.name).toBe('LineChart');
+    expect(secondary?.variant?.name).toBe('Dual-axis line chart');
+  });
+
   it('tags every variant as either a chart type or an option', () => {
     const untagged = chartCatalog.flatMap((chart) =>
       (chart.variants ?? [])
@@ -263,8 +294,8 @@ describe('named chart types', () => {
   it('describes the specialised types the user asked about', () => {
     const find = (name: string) =>
       chartTypeIndex.find((e) => e.variant.name.toLowerCase() === name);
-    expect(find('streamgraph')?.chart.name).toBe('AreaChart');
-    expect(find('waterfall chart')?.chart.name).toBe('BarChart');
+    expect(find('streamgraph')?.chart?.name).toBe('AreaChart');
+    expect(find('waterfall chart')?.chart?.name).toBe('BarChart');
     expect(
       chartCatalog
         .find((c) => c.name === 'BarChart')
@@ -274,16 +305,47 @@ describe('named chart types', () => {
   });
 });
 
+describe('catalog recipes', () => {
+  it('tags every recipe as kind recipe', () => {
+    expect(catalogRecipes.length).toBeGreaterThan(0);
+    expect(catalogRecipes.every(isCatalogRecipe)).toBe(true);
+  });
+
+  it.each(catalogRecipes.map((recipe) => [recipe.name, recipe] as const))(
+    '%s is usable',
+    (_name, recipe) => {
+      expect(recipe.aliases.length).toBeGreaterThan(0);
+      expect(recipe.aliases.every((alias) => alias === alias.toLowerCase())).toBe(
+        true,
+      );
+      expect(recipe.summary.endsWith('.')).toBe(true);
+      expect(recipe.example).toMatch(/id="[^"]+"/);
+      expect(recipe.example).toContain('<ChartFrame');
+    },
+  );
+
+  it('type-checks recipe examples against the shipped ChartFrame API', () => {
+    const compact = (value: string) => value.replace(/\s+/g, ' ').trim();
+    const source = compact(recipeExamplesSource);
+    for (const recipe of catalogRecipes) {
+      expect(
+        source,
+        `${recipe.name} example must appear in recipes.example.tsx so tsc checks it`,
+      ).toContain(compact(recipe.example));
+    }
+  });
+});
+
 describe('generated artefacts', () => {
   it('AGENTS.md is up to date', async () => {
     await expect(
-      renderAgentsMarkdown(chartCatalog, decisionTree, globalRules),
+      renderAgentsMarkdown(chartCatalog, decisionTree, globalRules, catalogRecipes),
     ).toMatchFileSnapshot('../../AGENTS.md');
   });
 
   it('catalog.json is up to date', async () => {
     await expect(
-      renderCatalogJson(chartCatalog, decisionTree, globalRules),
+      renderCatalogJson(chartCatalog, decisionTree, globalRules, catalogRecipes),
     ).toMatchFileSnapshot('../../catalog.json');
   });
 });

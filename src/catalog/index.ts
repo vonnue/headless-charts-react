@@ -1,10 +1,12 @@
 import {
+  CatalogRecipe,
   ChartIntent,
   ChartMeta,
   ChartWrapper,
   NamedChartType,
   isNamedChartType,
 } from './types';
+import { catalogRecipes } from './recipes';
 
 import AreaChart from '@/components/linear/AreaChart/meta';
 import BarChart from '@/components/linear/BarChart/meta';
@@ -36,6 +38,7 @@ import WaffleChart from '@/components/distribution/WaffleChart/meta';
 
 export * from './types';
 export { decisionTree, globalRules } from './decisions';
+export { catalogRecipes } from './recipes';
 
 /**
  * Every chart in the library, described in machine-readable form.
@@ -137,19 +140,33 @@ export const getChartsByIntent = (intent: ChartIntent): ChartMeta[] =>
   chartCatalog.filter((chart) => chart.intents.includes(intent));
 
 /**
+ * A resolved catalog lookup: a chart (with an optional specialised type or
+ * wrapper) or a composition recipe. `chart` is set for a component; `recipe`
+ * is set for a snippet that does not name a single renderer.
+ */
+export type ResolvedChartRequest = {
+  /** Set when the name resolved to a component, wrapper, or specialised type. */
+  chart?: ChartMeta;
+  variant?: NamedChartType;
+  wrapper?: string;
+  /** Set when the name resolved to a composition recipe. Exclusive with `chart`. */
+  recipe?: CatalogRecipe;
+};
+
+/**
  * Resolve any name a chart might be asked for — a component name, a wrapper
- * component name ("BoxPlotH"), a chart-level alias ("dumbbell chart"), or a
- * specialised type ("streamgraph") — to the component that renders it.
+ * component name ("BoxPlotH"), a chart-level alias ("dumbbell chart"), a
+ * specialised type ("streamgraph"), or a composition recipe ("combo chart")
+ * — to the catalog entry that answers it.
  *
  * Returns the base chart plus, when the name referred to a specialised type,
  * the variant carrying the props needed to produce it. A wrapper match also
- * returns the wrapper's name, and the variant it renders (if any).
+ * returns the wrapper's name, and the variant it renders (if any). A recipe
+ * match returns `{ recipe }` and does not set `chart`.
  */
 export const resolveChartRequest = (
   request: string,
-):
-  | { chart: ChartMeta; variant?: NamedChartType; wrapper?: string }
-  | undefined => {
+): ResolvedChartRequest | undefined => {
   const query = normalise(request);
 
   const byName = chartCatalog.find((chart) => normalise(chart.name) === query);
@@ -178,6 +195,13 @@ export const resolveChartRequest = (
     chart.aliases.some((alias) => normalise(alias) === query),
   );
   if (byAlias) return { chart: byAlias };
+
+  const byRecipe = catalogRecipes.find(
+    (recipe) =>
+      normalise(recipe.name) === query ||
+      recipe.aliases.some((alias) => normalise(alias) === query),
+  );
+  if (byRecipe) return { recipe: byRecipe };
 
   return undefined;
 };

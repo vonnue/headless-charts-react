@@ -274,6 +274,8 @@ describe('named chart types', () => {
     expect(secondary?.variant?.name).toBe('Dual-axis line chart');
   });
 
+  // The union makes this unrepresentable in TypeScript; the check exists because
+  // the same shape ships as catalog.json, which nothing type-checks on the way in.
   it('tags every variant as either a chart type or an option', () => {
     const untagged = chartCatalog.flatMap((chart) =>
       (chart.variants ?? [])

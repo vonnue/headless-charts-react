@@ -9,7 +9,6 @@ const catalogAnchor = (name: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-
 const listWrapperNames = (names: string[]): string => {
   const ticks = names.map((name) => `\`${name}\``);
   if (ticks.length <= 2) return ticks.join(' and ');
@@ -159,6 +158,9 @@ export const renderAgentsMarkdown = (
     );
     lines.push('');
     recipes.forEach((recipe) => {
+      // Explicit id so links stay stable when GitHub's heading slug differs
+      // (e.g. "Bars + line" slugs as bars--line, catalogAnchor is bars-line).
+      lines.push(`<a id="${catalogAnchor(recipe.name)}"></a>`);
       lines.push(`### ${recipe.name}`);
       lines.push('');
       lines.push(recipe.summary);

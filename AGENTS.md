@@ -100,6 +100,7 @@ Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` re
 
 These are composition snippets, not a component of their own. Import `ChartFrame`, `Axis`, and the `Marks` you use from `@headless-charts/react`, then copy the example.
 
+<a id="bars-line"></a>
 ### Bars + line
 
 Composes a bar series and a line series on shared scales with ChartFrame: one x, a second y on the right, and one tooltip.

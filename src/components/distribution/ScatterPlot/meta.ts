@@ -41,13 +41,14 @@ const meta: ChartMeta = {
     'Point density matters more than individual records — set `x.bin` or `y.bin` for a binned heatmap',
   ],
   avoidWhen: [
-    'One axis is categorical rather than numeric — use BarChart or LollipopChart',
+    'One axis is categorical rather than numeric — use BeeswarmChart when every raw point should stay visible, or BarChart or LollipopChart for a summary',
     'There are only a handful of records — a table or bar chart communicates more directly',
     'Overplotting hides the pattern — switch to the binned heatmap mode or use WaffleChart',
     'The x axis is time and the sequence is the point — use LineChart',
     'More than two or three numeric dimensions need comparing at once — use ParallelCoordinatesChart',
   ],
   alternatives: [
+    { name: 'BeeswarmChart', when: 'one axis is categorical and every raw value should stay visible as a packed, non-overlapping dot' },
     { name: 'WaffleChart', when: 'both axes are categorical or binned and density is the message' },
     { name: 'LineChart', when: 'x is time and the sequence matters' },
     { name: 'BoxPlot', when: 'comparing the spread of a measure across groups rather than two measures' },

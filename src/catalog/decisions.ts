@@ -121,6 +121,10 @@ export const decisionTree: DecisionBranch[] = [
         when: 'Compare the full shape (peaks, skew, multimodality) of a raw measure across groups — not just the five-number summary',
       },
       {
+        name: 'BeeswarmChart',
+        when: 'Every raw observation should stay visible as a non-overlapping dot packed by group — unlike a box or violin, which summarise',
+      },
+      {
         name: 'ScatterPlot',
         when: 'Two-dimensional density — set `x.bin` or `y.bin` for a binned heatmap',
       },

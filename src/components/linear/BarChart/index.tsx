@@ -1,36 +1,35 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type CSSProperties,
-} from 'react';
+import { useEffect } from 'react';
 import { extent, max, min } from 'd3-array';
 import { format as d3format } from 'd3-format';
-import {
-  scaleBand,
-  scaleLinear,
-  type ScaleBand,
-  type ScaleTime,
-} from 'd3-scale';
-import { select } from 'd3-selection';
+import type { ScaleLinear } from 'd3-scale';
+import type { Selection } from 'd3-selection';
 import 'd3-transition';
 import { twMerge } from 'tailwind-merge';
 
-import { drawAxis } from '@/hooks/useAxis';
-import useChartSize from '@/hooks/useChartSize';
-import useTooltip, { type UseTooltipResult } from '@/hooks/useTooltip';
+import {
+  Axis,
+  ChartFrameBase,
+  ReferenceLine,
+  useChartFrame,
+  type ChartScale,
+  type ChartScaleType,
+  type DrawContext,
+  type FrameInternals,
+  type FrameScale,
+  type LayerMeasure,
+  type LayerPaint,
+  type MeasureContext,
+  type YSide,
+} from '@/components/ChartFrame';
 import type {
   AxisConfig,
   ChartOrientation,
   ChartProps,
   TooltipConfig,
 } from '@/types';
-import { chartClassName, bin1D } from '@/utils';
+import { bin1D, chartClassName } from '@/utils';
 import { clampToDomain, isFiniteNumber, pinnedEnd, pinnedStart } from '@/utils/domain';
 import { warnOnceInDev } from '@/utils/devEnvironment';
-import { interruptTransitions } from '@/utils/interruptTransitions';
 import {
   orientationMessages,
   resolveOrientation,
@@ -39,14 +38,11 @@ import {
   warnOrientationResolution,
 } from '@/utils/orientation';
 import {
-  createTimeBarLayout,
-  makeDateAccessor,
   makeDateFormatter,
-  timePosition,
+  makeDateParser,
   useTimeAxisWarnings,
   warnIfBarWidthCapped,
 } from '@/utils/timeScale';
-import { resolveDrawing } from '@/utils/drawing';
 import { escapeHtml } from '@/utils/escapeHtml';
 import { tooltipRows } from '@/utils/tooltipRows';
 
@@ -166,15 +162,8 @@ interface Segment {
 const PERCENT = d3format('.0%');
 
 type Row = Record<string, unknown>;
-type TooltipHandlers = Pick<
-  UseTooltipResult,
-  'onMouseOver' | 'onMouseMove' | 'onMouseLeave'
->;
 
 const VERTICAL_MARGIN = { top: 40, bottom: 40, left: 40, right: 40 };
-const DEFAULT_PADDING: NonNullable<ChartProps['padding']> = { top: 0, right: 0, bottom: 0, left: 0 };
-const DEFAULT_DRAWING: NonNullable<ChartProps['drawing']> = { duration: 0 };
-const DEFAULT_STYLE: CSSProperties = {};
 const DEFAULT_REFERENCE_LINES: BarReferenceLine[] = [];
 const EMPTY_DATA: never[] = [];
 const NO_TIME_AXIS: AxisConfig = { key: '' };
@@ -296,8 +285,373 @@ const resolveBandPadding = (
 };
 
 
+/** A Marks series: the frame owns `start`/`end`, axis settings, time and binning. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as BarSeriesConfig<TData = any>
+export type BarMarksSeries<TData = any> = Omit<
+  BarSeriesConfig<TData>,
+  'start' | 'end' | 'axis' | 'scalingFunction' | 'time' | 'bin' | 'convert'
+>;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as BarSeriesConfig<TData = any>
+export interface BarMarksProps<TData = any> {
+  /** Rows for this layer. Default: the frame's `data`. */
+  data?: TData[];
+  /** Value series on a linear y (vertical bars, on a band or time x) */
+  y?: BarMarksSeries<TData>[];
+  /** Value series on a linear x (horizontal bars, on a band y) */
+  x?: BarMarksSeries<TData>[];
+  /** The y scale the layer uses. Default `left`. */
+  yAxis?: YSide;
+  /** Optional check: it is derived from the frame (a band y is horizontal). */
+  orientation?: ChartOrientation;
+  stacking?: BarStacking;
+  waterfall?: boolean | { padding?: number };
+  dataLabel?: BarDataLabel<TData>;
+  /** Count rows into bins of the category key; draws one `count` series. */
+  bin?: AxisConfig['bin'];
+  /** Px removed from each bar's thickness. Default 0. */
+  inset?: number;
+  /** @internal The standalone component, for warnings */
+  chartName?: string;
+  /** @internal BarChart's bin source (horizontal `x[0].bin`) */
+  binAxis?: AxisConfig;
+}
+
+const SUPPORTED: ReadonlyArray<readonly [ChartScaleType, ChartScaleType]> = [
+  ['band', 'linear'],
+  ['time', 'linear'],
+  ['linear', 'band'],
+];
+
+/** What one paint of a Marks layer works from. */
+const prepare = (p: BarMarksProps, ctx: MeasureContext) => {
+  const chartName = p.chartName ?? 'BarChart.Marks';
+  const { id, orientation } = ctx;
+  const isVertical = orientation === 'vertical';
+  const categoryConfig = isVertical ? ctx.x : ctx.y;
+  const categoryKey = 'key' in categoryConfig ? categoryConfig.key ?? '' : '';
+  const wrong = (isVertical ? p.x : p.y) && !(isVertical ? p.y : p.x);
+  if ((p.orientation && p.orientation !== orientation) || wrong) {
+    warnOnceInDev(
+      `${chartName}#${id}:frame-orientation`,
+      `[headless-charts] ${chartName}#${id}: the frame's scales make this layer ${orientation} (a band y is horizontal); it draws nothing.`,
+    );
+    return null;
+  }
+  const rawSeries = ((isVertical ? p.y : p.x) ?? []) as BarSeriesConfig[];
+  const binConfig = categoryConfig.type === 'time' ? undefined : p.binAxis?.bin ?? p.bin;
+  const isBinned = binConfig != null;
+  const waterfallPadding =
+    typeof p.waterfall === 'object' && isFiniteNumber(p.waterfall.padding) ? p.waterfall.padding : 0;
+  const layout: Layout = isBinned ? 'grouped' : p.waterfall ? 'waterfall' : p.stacking?.type ?? 'grouped';
+  const toDate = categoryConfig.type === 'time' ? makeDateParser(categoryConfig) : null;
+
+  let data: Row[];
+  let series: BarSeriesConfig[];
+  if (isBinned) {
+    const binAxis = { ...(p.binAxis ?? { key: categoryKey }), bin: binConfig };
+    data = bin1D(ctx.data as Row[], binAxis).map((b) => ({ [categoryKey]: b.label, [COUNT_KEY]: b.count }));
+    const style = rawSeries[0] ?? binAxis;
+    series = [{ key: COUNT_KEY, className: style.className, rx: (style as BarSeriesConfig).rx }];
+  } else {
+    data = toDate ? (ctx.data as Row[]).filter((d) => toDate(d[categoryKey]) != null) : (ctx.data as Row[]);
+    series = rawSeries;
+  }
+  const keys = series.map((column) => column.key);
+  const spec = layout === 'diverging' && p.stacking?.type === 'diverging' ? p.stacking : undefined;
+  const neutral = spec?.neutral && keys.includes(spec.neutral) ? spec.neutral : undefined;
+  const diverging = {
+    negative: new Set((spec?.negative ?? []).filter((key) => keys.includes(key) && key !== neutral)),
+    neutral,
+    percent: !!spec?.percent,
+  };
+  const stacked = layout !== 'grouped';
+  const segments = stacked ? stackSegments(layout, data, keys, diverging) : [];
+  const shareLayout = layout === '100%' || (layout === 'diverging' && diverging.percent);
+  return {
+    chartName, id, isVertical, data, series, keys, layout, stacked, segments, diverging,
+    shareLayout, waterfallPadding, isBinned,
+  };
+};
+
+type Prepared = ReturnType<typeof prepare>;
+/** `measure` prepares once per paint; `draw` reads it back through `ctx.measure`. */
+const prepared = new WeakMap<LayerMeasure, Prepared>();
+
+const measureBars = (p: BarMarksProps, ctx: MeasureContext): LayerMeasure => {
+  const s = prepare(p, ctx);
+  if (!s) {
+    const empty: LayerMeasure = { rows: [] };
+    prepared.set(empty, null);
+    return empty;
+  }
+  const { data, series, stacked, segments, layout, diverging } = s;
+  const valueOf = (d: Row, key: string) => {
+    const v = num(d, key);
+    return Number.isFinite(v) ? v : undefined;
+  };
+  let lo: number | undefined;
+  let hi: number | undefined;
+  if (!stacked) {
+    // Skips sparse holes; no rows×series array.
+    const [a, b] = extent(
+      (function* (): Generator<number> {
+        for (const column of series) {
+          for (let i = 0; i < data.length; i++) {
+            if (!(i in data)) continue;
+            const v = valueOf(data[i], column.key);
+            if (v !== undefined) yield v;
+          }
+        }
+      })(),
+    );
+    [lo, hi] = [a, b];
+  } else if (series.some((column) => data.some((d) => valueOf(d, column.key) !== undefined))) {
+    if (layout === '100%') [lo, hi] = [0, 1];
+    else if (layout === 'diverging') {
+      const m = diverging.percent
+        ? 1
+        : max(segments.flat(), (seg) => Math.max(Math.abs(seg.lo), Math.abs(seg.hi))) ?? 0;
+      [lo, hi] = [-m, m];
+    } else {
+      lo = min(segments.flat(), (seg) => seg.lo);
+      hi = max(segments.flat(), (seg) => seg.hi);
+    }
+  }
+  if (layout === '100%' && data.some((d) => series.some((column) => num(d, column.key) < 0))) {
+    warnOnceInDev(
+      `${s.chartName}#${s.id}:percent-negative`,
+      `[headless-charts] ${s.chartName}#${s.id}: '100%' stacking treats negative values as 0.`,
+    );
+  }
+  const measure: LayerMeasure = {
+    rows: data,
+    barLike: true,
+    value: { lo, hi, zeroBaseline: true, share: layout === '100%' },
+    valueAxis: (scale) => ({
+      label: s.isBinned ? 'Count' : s.keys.join(', '),
+      tickMax: stacked ? (scale.scale.domain()[1] as number) : hi,
+      percent: s.shareLayout,
+      absTicks: layout === 'diverging' && diverging.percent,
+      centerTitle: layout === 'diverging',
+    }),
+  };
+  prepared.set(measure, s);
+  return measure;
+};
+
+const drawBars = (p: BarMarksProps, ctx: DrawContext): LayerPaint | void => {
+  const cached = ctx.measure && prepared.has(ctx.measure);
+  const s = cached
+    ? prepared.get(ctx.measure as LayerMeasure)
+    : prepare(p, { ...ctx, x: ctx.scales.x.config, y: (ctx.y as FrameScale).config });
+  if (!s || !ctx.y) return;
+  const { chartName, id, isVertical, data, series, layout, stacked, segments, diverging } = s;
+  const label = p.dataLabel as BarDataLabel<Row> | undefined;
+  const valueAxis = isVertical ? 'y' : 'x';
+  const categoryAxis = isVertical ? 'x' : 'y';
+  const category = isVertical ? ctx.scales.x : ctx.y;
+  const value = isVertical ? ctx.y : ctx.scales.x;
+  const valueScale = value.scale as ScaleLinear<number, number>;
+  const leftward = !isVertical && 'reverse' in value.config && !!value.config.reverse;
+  const { bandStart, bandwidth: bandSize, slot: slotSize } = category;
+  if (category.timeBar) warnIfBarWidthCapped(chartName, id, category.timeBar);
+
+  const domain = valueScale.domain() as [number, number];
+  const inverted = domain[0] > domain[1];
+  if (inverted) {
+    warnOnceInDev(
+      `${chartName}#${id}:inverted-domain`,
+      `${chartName} "${id}": ${valueAxis} start (${domain[0]}) > end (${domain[1]}); bars cannot render on an inverted axis.`,
+    );
+  }
+  const baseline = valueScale(clampToDomain(0, domain));
+  const valueEnd = (v: number) =>
+    inverted || !Number.isFinite(v) ? baseline : valueScale(clampToDomain(v, domain));
+
+  const seriesCount = Math.max(1, series.length);
+  // Grouped and waterfall split the band per series; stacks use the full band.
+  const slot = layout === 'grouped' || layout === 'waterfall' ? bandSize / seriesCount : bandSize;
+  const inset = (p.inset ?? 0) + (layout === 'waterfall' ? s.waterfallPadding : 0);
+  const rawThickness = slot - inset;
+  const thicknessName = isVertical ? 'width' : 'height';
+  if (layout === 'waterfall' && data.length > 0 && !(rawThickness > 0)) {
+    warnOnceInDev(
+      `${chartName}#${id}:waterfall-zero-width`,
+      `[headless-charts] ${chartName}#${id}: waterfall bars have no ${thicknessName}: each step gets ${+slot.toFixed(1)}px of the bar (${+bandSize.toFixed(1)}px / ${seriesCount} series) and the waterfall padding takes all of it, so the bars are invisible. Reduce the waterfall padding, use fewer series, or widen the bars`,
+    );
+  }
+  if (rawThickness <= 0 && inset && layout !== 'waterfall') {
+    warnOnceInDev(
+      `${chartName}#${id}:${categoryAxis}.padding`,
+      `${chartName}#${id}: ${categoryAxis}.padding (${inset}) >= bar band (${slot.toFixed(1)}px); bars have no ${thicknessName}.`,
+    );
+  }
+  const thickness = Math.max(0, rawThickness);
+  const { duration, delay } = ctx.drawing;
+  const ownPointer = ctx.pointer === 'marks';
+  const rowsOf = (row: Row) => {
+    const shares = s.shareLayout ? stackSegments(layout as Exclude<Layout, 'grouped'>, [row], s.keys, diverging) : null;
+    return s.keys.map((key, i) => ({ key, label: key, value: row[key], share: shares?.[i][0]?.share, datum: row }));
+  };
+  const html = (d: Row) => {
+    const row = d ?? {};
+    const at = category.value(row);
+    const label = at instanceof Date ? makeDateFormatter(category.config as AxisConfig)(at) : String(at ?? '');
+    return `${escapeHtml(label)} <br/> ${tooltipRows(
+      rowsOf(row).map((r) => [r.key, `${r.value}${r.share === undefined ? '' : ` (${PERCENT(r.share)})`}`] as const),
+    )}`;
+  };
+  const bind = <E extends Element>(sel: Selection<E, Row, SVGGElement, unknown>) =>
+    ownPointer
+      ? sel
+        .on('mouseenter', (event: MouseEvent, d) => ctx.tooltip.show(event, d, html))
+        .on('mousemove', (event: MouseEvent) => ctx.tooltip.move(event))
+        .on('mouseleave', () => ctx.tooltip.hide())
+      : sel;
+
+  const alongOf = (lo: number, hi: number, finite: boolean) => {
+    const a = valueEnd(lo);
+    const b = valueEnd(hi);
+    return { lo: Math.min(a, b), len: finite && !inverted ? Math.abs(b - a) : 0, mid: (a + b) / 2, endAt: b };
+  };
+  // A grouped bar spans [0, value]; a segment [lo, hi].
+  const along = (d: Row, i: number, key: string, si: number) => {
+    if (!stacked) {
+      const v = num(d, key);
+      return alongOf(0, v, Number.isFinite(v));
+    }
+    const seg = segments[si][i];
+    return alongOf(seg.lo, seg.hi, Number.isFinite(seg.lo));
+  };
+  // Bars grow from the baseline; segments from their side nearer 0.
+  const from = (i: number, si: number) => {
+    if (!stacked) return baseline;
+    const seg = segments[si][i];
+    return valueEnd(seg.lo >= 0 || seg.hi <= 0 ? (seg.lo >= 0 ? seg.lo : seg.hi) : 0);
+  };
+  const across = isVertical ? 'x' : 'y';
+  const alongAttr = isVertical ? 'y' : 'x';
+  const thick = isVertical ? 'width' : 'height';
+  const long = isVertical ? 'height' : 'width';
+  const marksG = ctx.g.append('g').attr('class', 'marks').attr('clip-path', `url(#${ctx.clipId})`);
+
+  series.forEach((column, si) => {
+    if (data.some((d) => !Number.isFinite(num(d, column.key)))) {
+      warnOnceInDev(
+        `${chartName}#${id}:${valueAxis}.key:${column.key}`,
+        `${chartName}#${id}: non-numeric value for ${valueAxis}.key "${column.key}"; those bars are drawn empty.`,
+      );
+    }
+    const offset = stacked && layout !== 'waterfall' ? 0 : si * slot;
+    const barsG = marksG.append('g');
+    if (stacked && column.className) barsG.attr('class', column.className);
+    const bars = barsG
+      .selectAll<SVGRectElement, Row>('rect')
+      .data(data)
+      .enter()
+      .append('rect')
+      .attr('class', (d) =>
+        twMerge(
+          'fill-current',
+          column.classNameNegative && num(d, column.key) < 0 ? column.classNameNegative : column.className,
+        ),
+      )
+      .attr('rx', column.rx || 0)
+      .attr(across, (d) => bandStart(d) + offset)
+      .attr(thick, thickness)
+      .attr(alongAttr, (d, i) => (duration ? from(i, si) : along(d, i, column.key, si).lo))
+      .attr(long, (d, i) => (duration ? 0 : along(d, i, column.key, si).len));
+    bind(bars);
+    if (duration) {
+      bars
+        .transition()
+        .duration(duration)
+        .delay((_, i) => i * delay)
+        .attr(alongAttr, (d, i) => along(d, i, column.key, si).lo)
+        .attr(long, (d, i) => along(d, i, column.key, si).len);
+    }
+    if (!label) return;
+    const dataLabel = label;
+    barsG
+      .selectAll('text')
+      .data(data)
+      .enter()
+      .append('text')
+      .text((d, i) => {
+        if (dataLabel.text) return dataLabel.text(d, column);
+        const share = stacked ? segments[si][i].share : undefined;
+        return share === undefined ? String(d[column.key] ?? '') : PERCENT(share);
+      })
+      .attr('class', twMerge('fill-current', dataLabel.className || ''))
+      .attr('data-testid', 'label')
+      .attr('font-size', '0.5em')
+      .attr('text-anchor', stacked || isVertical ? 'middle' : leftward ? 'start' : 'end')
+      .attr('dominant-baseline', stacked ? 'middle' : null)
+      .attr(across, (d) =>
+        stacked || isVertical ? bandStart(d) + offset + thickness / 2 : bandStart(d) + (si + 1) * slot - slot / 4,
+      )
+      .attr(alongAttr, (d, i) => {
+        const a = along(d, i, column.key, si);
+        if (stacked) return a.mid;
+        if (!isVertical) return leftward ? a.endAt + 5 : a.endAt - 2;
+        const v = num(d, column.key);
+        return v < 0 ? a.endAt - 4 : a.endAt + 12;
+      });
+  });
+
+  if (ownPointer) {
+    bind(
+      ctx.g
+        .append('g')
+        .attr('class', 'hits')
+        .selectAll<SVGRectElement, Row>('rect')
+        .data(data)
+        .enter()
+        .append('rect')
+        .attr('data-testid', 'bar-hit')
+        .attr('fill', 'transparent')
+        .attr(across, (d) => bandStart(d) + bandSize / 2 - slotSize / 2)
+        .attr(alongAttr, isVertical ? ctx.plot.top : ctx.plot.left)
+        .attr(thick, slotSize)
+        .attr(long, Math.max(0, isVertical ? ctx.plot.bottom - ctx.plot.top : ctx.plot.right - ctx.plot.left)),
+    );
+  }
+  return { tooltipRows: (datums) => (datums as Row[]).flatMap(rowsOf) };
+};
+
 /**
- * The shared renderer behind `BarChart` and `ColumnChart`.
+ * Bars inside a `<ChartFrame>`: grouped, stacked (`normal`, `100%`,
+ * `diverging`), waterfall or binned, on a band or time x (vertical) or a
+ * band y (horizontal). Cartesian frames only. The frame owns the scales,
+ * axes and pointer; see `ChartFrame`.
+ *
+ * @example
+ * ```tsx
+ * <ChartFrame id="rev" data={rows} x={{ type: 'band', key: 'month' }}>
+ *   <BarChart.Marks y={[{ key: 'revenue', className: 'text-blue-500' }]} />
+ *   <Axis side="bottom" /><Axis side="left" />
+ * </ChartFrame>
+ * ```
+ */
+export const BarMarks = <TData,>(props: BarMarksProps<TData>) => {
+  const ref = useChartFrame(
+    {
+      name: 'BarChart.Marks',
+      yAxis: props.yAxis,
+      data: props.data,
+      supportedScales: SUPPORTED,
+      measure: (ctx) => measureBars(props as BarMarksProps, ctx),
+      draw: (ctx) => drawBars(props as BarMarksProps, ctx),
+    },
+    props,
+  );
+  return <g ref={ref} data-layer='bar-marks' />;
+};
+
+/**
+ * The shared standalone renderer behind `BarChart` and `ColumnChart`: maps
+ * the public props onto a `ChartFrame` with one `BarChart.Marks`.
  * @internal Use one of the exported components.
  */
 export const BarRenderer = <TData,>(
@@ -308,8 +662,8 @@ export const BarRenderer = <TData,>(
     pinned,
     defaultMargin,
     defaultBandPadding,
-    stacking: stackingProp,
-    waterfall: waterfallProp,
+    stacking,
+    waterfall,
     className,
     data: dataProp,
     id,
@@ -320,18 +674,11 @@ export const BarRenderer = <TData,>(
     wholeNumbers = false,
     paddingBar,
     tooltip,
-    drawing = DEFAULT_DRAWING,
-    style = DEFAULT_STYLE,
+    drawing,
+    style,
     orientation: givenOrientation,
   } = props;
   const data = (dataProp ?? EMPTY_DATA) as TData[];
-  const svgRef = useRef<SVGSVGElement>(null);
-  // Redraws when the svg's rendered size changes, including container-driven
-  // resizes (#53). null until measured, so the first draw is at the real size.
-  const size = useChartSize(svgRef);
-  const measured = size !== null;
-  const width = size?.width ?? 0;
-  const height = size?.height ?? 0;
 
   const evidence = barEvidence(props.x, props.y);
   const resolution = resolveOrientation({
@@ -347,23 +694,21 @@ export const BarRenderer = <TData,>(
 
   const series = (isVertical ? props.y : props.x) as BarSeriesConfig<TData>[] | undefined;
   const category = (isVertical ? props.x : props.y) as BarCategoryConfig<TData> | undefined;
+  const rawSeries = isSeriesArray(series) ? series : [];
 
-  const padding = props.padding ?? DEFAULT_PADDING;
-  const margin = useMemo(
-    () =>
-      props.margin
-      ?? defaultMargin
-      ?? (isVertical ? VERTICAL_MARGIN : horizontalMargin(series, direction)),
-    [props.margin, defaultMargin, isVertical, series, direction],
-  );
+  const { bar: paddingBarKey, ...padding } = props.padding ?? {};
+  const given = props.margin
+    ?? defaultMargin
+    ?? (isVertical ? VERTICAL_MARGIN : horizontalMargin(series, direction));
+  // BarChart reads an unset side as 0; the frame would default it to 40.
+  const margin = { top: 0, right: 0, bottom: 0, left: 0, ...given };
   const bandPadding = resolveBandPadding(
     paddingBar,
-    padding.bar,
+    paddingBarKey,
     defaultBandPadding ?? (isVertical ? 0.2 : 0.1),
   );
 
   const valueAxis = isVertical ? 'y' : 'x';
-  const categoryAxis = isVertical ? 'x' : 'y';
   const otherAxis = isVertical ? 'x' : 'y';
 
   const categoryBin = category?.bin;
@@ -373,33 +718,15 @@ export const BarRenderer = <TData,>(
   const isTime = isVertical && timeRequested;
   const binConfig = isTime ? undefined : (categoryBin ?? legacySeriesBin);
   const isBinned = binConfig != null;
-
-  // Inline `stacking={{ … }}` objects are new every render; key them by value.
-  const stackingKey = stackingProp ? JSON.stringify(stackingProp) : '';
-  const stacking = useMemo<BarStacking | undefined>(
-    () => (stackingKey ? (JSON.parse(stackingKey) as BarStacking) : undefined),
-    [stackingKey],
-  );
-  const waterfallOn = !!waterfallProp;
-  const waterfallPadding =
-    typeof waterfallProp === 'object' && isFiniteNumber(waterfallProp.padding)
-      ? waterfallProp.padding
-      : 0;
-  const requestedLayout: Layout = waterfallOn
-    ? 'waterfall'
-    : stacking?.type ?? 'grouped';
+  const requestedLayout: Layout = waterfall ? 'waterfall' : stacking?.type ?? 'grouped';
   const layout: Layout = isBinned ? 'grouped' : requestedLayout;
-  const seriesKeyList = isSeriesArray(series) ? series.map((column) => column.key) : [];
-  const seriesKeysJoined = seriesKeyList.join('\u0000');
-  const diverging = useMemo(() => {
-    const keys = seriesKeysJoined ? seriesKeysJoined.split('\u0000') : [];
-    const spec = stacking?.type === 'diverging' ? stacking : undefined;
-    const neutral = spec?.neutral && keys.includes(spec.neutral) ? spec.neutral : undefined;
-    const negative = new Set(
-      (spec?.negative ?? []).filter((key) => keys.includes(key) && key !== neutral),
-    );
-    return { negative, neutral, percent: !!spec?.percent };
-  }, [stacking, seriesKeysJoined]);
+  const seriesKeysJoined = rawSeries.map((column) => column.key).join('\u0000');
+  const stackingKey = stacking ? JSON.stringify(stacking) : '';
+  const pinsSet =
+    pinnedStart(rawSeries.map((column) => column.start)) !== undefined
+    || pinnedEnd(rawSeries.map((column) => column.end)) !== undefined;
+  const wrongReference = referenceLines.some((line) =>
+    (isVertical ? line.x : line.y) != null && (isVertical ? line.y : line.x) == null);
 
   useEffect(() => {
     warnOrientationResolution(chartName, 'BarChart', id, resolution);
@@ -423,17 +750,18 @@ export const BarRenderer = <TData,>(
         `[headless-charts] ${chartName}#${id}: bin draws one count series; stacking/waterfall are ignored.`,
       );
     }
-    if (waterfallOn && stacking) {
+    const spec = stackingKey ? (JSON.parse(stackingKey) as BarStacking) : undefined;
+    if (requestedLayout === 'waterfall' && spec) {
       warnOnceInDev(
         `${chartName}#${id}:waterfall-stacking`,
         `[headless-charts] ${chartName}#${id}: waterfall and stacking are both set; waterfall wins and stacking is ignored.`,
       );
     }
-    if (stacking?.type === 'diverging' && !isBinned && !waterfallOn) {
+    if (spec?.type === 'diverging' && layout === 'diverging') {
       const keys = seriesKeysJoined ? seriesKeysJoined.split('\u0000') : [];
       const unknown = [
-        ...(stacking.negative ?? []),
-        ...(stacking.neutral ? [stacking.neutral] : []),
+        ...(spec.negative ?? []),
+        ...(spec.neutral ? [spec.neutral] : []),
       ].filter((key) => !keys.includes(key));
       if (unknown.length) {
         warnOnceInDev(
@@ -441,10 +769,10 @@ export const BarRenderer = <TData,>(
           `[headless-charts] ${chartName}#${id}: stacking keys ${unknown.map((k) => `"${k}"`).join(', ')} are not series keys and are ignored.`,
         );
       }
-      if (stacking.neutral && stacking.negative?.includes(stacking.neutral)) {
+      if (spec.neutral && spec.negative?.includes(spec.neutral)) {
         warnOnceInDev(
           `${chartName}#${id}:diverging-neutral`,
-          `[headless-charts] ${chartName}#${id}: stacking.neutral "${stacking.neutral}" is also in stacking.negative; it is treated as neutral.`,
+          `[headless-charts] ${chartName}#${id}: stacking.neutral "${spec.neutral}" is also in stacking.negative; it is treated as neutral.`,
         );
       }
     }
@@ -452,6 +780,18 @@ export const BarRenderer = <TData,>(
       warnOnceInDev(
         `${chartName}#${id}:bin-both`,
         `[headless-charts] ${chartName}#${id}: bin is set on both y and x[0]; x[0].bin is ignored.`,
+      );
+    }
+    if (layout === '100%' && pinsSet) {
+      warnOnceInDev(
+        `${chartName}#${id}:percent-pins`,
+        `[headless-charts] ${chartName}#${id}: '100%' stacking uses a [0, 1] share axis; ${valueAxis} start/end are ignored.`,
+      );
+    }
+    if (wrongReference) {
+      warnOnceInDev(
+        `${chartName}#${id}:reference-axis`,
+        `[headless-charts] ${chartName}#${id}: referenceLines use ${valueAxis} when orientation is "${orientation}"; ${otherAxis} is ignored.`,
       );
     }
   }, [
@@ -465,712 +805,108 @@ export const BarRenderer = <TData,>(
     legacySeriesBin,
     isBinned,
     requestedLayout,
-    waterfallOn,
-    stacking,
-    seriesKeysJoined,
-  ]);
-
-  const categoryKey = category?.key ?? '';
-  const timeAxis = (isVertical ? props.x : undefined) as AxisConfig<TData> | undefined;
-  const xKey = timeAxis?.key;
-  const xTimeFormat = timeAxis?.time?.format;
-  const xTimeIsISO = timeAxis?.time?.isISO;
-  const xTimeUtc = timeAxis?.time?.utc;
-  const toDateTime = useMemo(
-    () =>
-      makeDateAccessor<Row>({
-        key: xKey ?? '',
-        time: { format: xTimeFormat, isISO: xTimeIsISO, utc: xTimeUtc },
-      }),
-    [xKey, xTimeFormat, xTimeIsISO, xTimeUtc],
-  );
-  const formatDate = makeDateFormatter(timeAxis ?? NO_TIME_AXIS);
-  useTimeAxisWarnings(chartName, id, data, isTime && timeAxis ? timeAxis : NO_TIME_AXIS);
-
-  const seriesKeys = seriesKeyList;
-  const shareLayout = layout === '100%' || (layout === 'diverging' && diverging.percent);
-
-  const { onMouseOver, onMouseMove, onMouseLeave } = useTooltip({
-    id,
-    tooltip,
-    defaultHtml: (d: Row) => {
-      const row = d ?? {};
-      const date = isTime ? toDateTime(row) : null;
-      const categoryValue = date
-        ? formatDate(date)
-        : String(row[categoryKey] ?? '');
-      const keys = isBinned ? [COUNT_KEY] : seriesKeys;
-      const shares = shareLayout
-        ? stackSegments(layout as Exclude<Layout, 'grouped'>, [row], keys, diverging)
-        : null;
-      return `${escapeHtml(categoryValue)} <br/> ${tooltipRows(
-        keys.map((key, i) => {
-          const share = shares?.[i][0]?.share;
-          return [
-            key,
-            `${row[key]}${share === undefined ? '' : ` (${PERCENT(share)})`}`,
-          ] as const;
-        })
-      )}`;
-    },
-  });
-
-  const tooltipHandlers = useRef<TooltipHandlers | null>(null);
-  useLayoutEffect(() => {
-    tooltipHandlers.current = { onMouseOver, onMouseMove, onMouseLeave };
-  });
-
-  const refreshChart = useCallback(() => {
-    const svgNode = svgRef.current;
-    if (!svgNode) return;
-    const svg = select(svgNode);
-    interruptTransitions(svgNode);
-    svg.selectAll('*').remove();
-    if (mismatch) return;
-
-    const m = {
-      top: margin.top ?? 0,
-      right: margin.right ?? 0,
-      bottom: margin.bottom ?? 0,
-      left: margin.left ?? 0,
-    };
-    const p = {
-      top: padding.top ?? 0,
-      right: padding.right ?? 0,
-      bottom: padding.bottom ?? 0,
-      left: padding.left ?? 0,
-    };
-    const plotLeft = m.left + p.left;
-    const plotRight = width - m.right - p.right;
-    const plotTop = m.top + p.top;
-    const plotBottom = height - m.bottom - p.bottom;
-    const horizontalRange: [number, number] =
-      !isVertical && direction === 'left'
-        ? [plotRight, plotLeft]
-        : [plotLeft, plotRight];
-    const verticalValueRange: [number, number] = [plotBottom, plotTop];
-    const verticalCategoryRange: [number, number] = [plotTop, plotBottom];
-
-    const rawCategory = category ?? { key: categoryKey };
-    const rawSeries = isSeriesArray(series) ? series : [];
-
-    let effectiveData: Row[];
-    let effectiveSeries: BarSeriesConfig[];
-    let effectiveCategory: BarCategoryConfig;
-    let binSource: BarSeriesConfig | BarCategoryConfig | undefined;
-
-    if (isBinned && binConfig) {
-      binSource = isVertical
-        ? rawCategory
-        : categoryBin
-          ? rawCategory
-          : isSeriesArray(props.x)
-            ? props.x[0]
-            : rawCategory;
-      const binAxis = { ...binSource, bin: binConfig };
-      const bins = bin1D(data as Row[], binAxis);
-      const labelKey = rawCategory.key || binSource.key || '_binLabel';
-      effectiveData = bins.map((b) => ({ [labelKey]: b.label, [COUNT_KEY]: b.count }));
-      effectiveCategory = { ...rawCategory, key: labelKey, bin: undefined };
-      const styleSource = rawSeries[0] ?? binSource;
-      effectiveSeries = [
-        {
-          key: COUNT_KEY,
-          className: styleSource?.className,
-          rx: (styleSource as BarSeriesConfig | undefined)?.rx,
-        },
-      ];
-    } else {
-      effectiveData = isTime
-        ? (data as Row[]).filter((d) => toDateTime(d) != null)
-        : (data as Row[]);
-      effectiveCategory = rawCategory;
-      effectiveSeries = rawSeries;
-    }
-
-    const g = svg.append('g');
-    const clipId = `${id}-plot-clip`;
-    svg
-      .append('clipPath')
-      .attr('id', clipId)
-      .append('rect')
-      .attr('x', plotLeft)
-      .attr('y', plotTop)
-      .attr('width', Math.max(0, plotRight - plotLeft))
-      .attr('height', Math.max(0, plotBottom - plotTop));
-
-    const categoryRange = isVertical ? horizontalRange : verticalCategoryRange;
-    const valueRange = isVertical ? verticalValueRange : horizontalRange;
-
-    let categoryScale: ScaleBand<string> | ScaleTime<number, number>;
-    let bandStart: (d: Row) => number;
-    let bandSize: number;
-    let slotSize: number;
-    if (isTime && timeAxis) {
-      const layout = createTimeBarLayout(
-        effectiveData,
-        timeAxis,
-        toDateTime,
-        categoryRange,
-        bandPadding,
-        timeAxis.time?.barWidth,
-      );
-      warnIfBarWidthCapped(chartName, id, layout);
-      const timeXFn = layout.scale;
-      categoryScale = timeXFn;
-      bandSize = layout.width;
-      slotSize = layout.slotPx;
-      const timeX = timePosition(timeXFn, toDateTime);
-      bandStart = (d) => timeX(d) - bandSize / 2;
-    } else {
-      const band = scaleBand<string>()
-        .domain(effectiveData.map((d) => String(d[effectiveCategory.key] ?? '')))
-        .range(categoryRange)
-        .padding(bandPadding);
-      categoryScale = band;
-      bandSize = band.bandwidth();
-      slotSize = bandSize;
-      bandStart = (d) => band(String(d[effectiveCategory.key] ?? '')) ?? 0;
-    }
-
-    const valueOf = (d: Row, key: string) => {
-      const v = num(d, key);
-      return Number.isFinite(v) ? v : undefined;
-    };
-    const stacked = layout !== 'grouped';
-    const segments = stacked
-      ? stackSegments(
-        layout,
-        effectiveData,
-        effectiveSeries.map((column) => column.key),
-        diverging,
-      )
-      : [];
-    const anyFinite = effectiveSeries.some((column) =>
-      effectiveData.some((d) => valueOf(d, column.key) !== undefined),
-    );
-    let dataMin: number | undefined;
-    let dataMax: number | undefined;
-    if (!stacked) {
-      // One extent per series, skipping sparse holes (for-of would visit
-      // them as undefined and throw in valueOf). No rows×series array.
-      const mins: (number | undefined)[] = [];
-      const maxes: (number | undefined)[] = [];
-      for (const column of effectiveSeries) {
-        const [lo, hi] = extent(
-          (function* (): Generator<number> {
-            for (let i = 0; i < effectiveData.length; i++) {
-              if (!(i in effectiveData)) continue;
-              const v = valueOf(effectiveData[i], column.key);
-              if (v !== undefined) yield v;
-            }
-          })(),
-        );
-        mins.push(lo);
-        maxes.push(hi);
-      }
-      dataMin = min(mins.filter((v): v is number => v !== undefined));
-      dataMax = max(maxes.filter((v): v is number => v !== undefined));
-    } else if (anyFinite) {
-      if (layout === '100%') {
-        dataMin = 0;
-        dataMax = 1;
-      } else if (layout === 'diverging') {
-        const m = diverging.percent
-          ? 1
-          : max(segments.flat(), (seg) => Math.max(Math.abs(seg.lo), Math.abs(seg.hi))) ?? 0;
-        dataMin = -m;
-        dataMax = m;
-      } else {
-        dataMin = min(segments.flat(), (seg) => seg.lo);
-        dataMax = max(segments.flat(), (seg) => seg.hi);
-      }
-    }
-    if (layout === '100%') {
-      if (effectiveData.some((d) =>
-        effectiveSeries.some((column) => num(d, column.key) < 0))) {
-        warnOnceInDev(
-          `${chartName}#${id}:percent-negative`,
-          `[headless-charts] ${chartName}#${id}: '100%' stacking treats negative values as 0.`,
-        );
-      }
-      if (
-        pinnedStart(effectiveSeries.map((column) => column.start)) !== undefined
-        || pinnedEnd(effectiveSeries.map((column) => column.end)) !== undefined
-      ) {
-        warnOnceInDev(
-          `${chartName}#${id}:percent-pins`,
-          `[headless-charts] ${chartName}#${id}: '100%' stacking uses a [0, 1] share axis; ${valueAxis} start/end are ignored.`,
-        );
-      }
-    }
-    const pinsIgnored = layout === '100%';
-    const pinStart = pinsIgnored
-      ? undefined
-      : pinnedStart(effectiveSeries.map((column) => column.start));
-    const pinEnd = pinsIgnored
-      ? undefined
-      : pinnedEnd(effectiveSeries.map((column) => column.end));
-    const start = pinStart
-      ?? (dataMin === undefined ? 0 : Math.min(dataMin, 0));
-    const end = pinEnd
-      ?? (dataMax === undefined
-        // No finite values: keep a finite [start, start+1] domain so nothing renders NaN.
-        ? Math.max(isFiniteNumber(start) ? start : 0, 0) + 1
-        : Math.max(dataMax, 0));
-    const inverted = isFiniteNumber(start) && isFiniteNumber(end) && start > end;
-    if (inverted) {
-      warnOnceInDev(
-        `${chartName}#${id}:inverted-domain`,
-        `${chartName} "${id}": ${valueAxis} start (${start}) > end (${end}); bars cannot render on an inverted axis.`,
-      );
-    }
-
-    const valueScale = scaleLinear().domain([start, end]).range(valueRange);
-    const domain = valueScale.domain() as [number, number];
-    const baselineValue = clampToDomain(0, domain);
-    const baseline = valueScale(baselineValue);
-    const valueEnd = (value: number) =>
-      inverted || !Number.isFinite(value)
-        ? baseline
-        : valueScale(clampToDomain(value, domain));
-
-    const seriesCount = Math.max(1, effectiveSeries.length);
-    // Grouped and waterfall split the band per series; stacks use the full band.
-    const slot = layout === 'normal' || layout === '100%' || layout === 'diverging'
-      ? bandSize
-      : bandSize / seriesCount;
-    const inset = (effectiveCategory.padding ?? 0) + (layout === 'waterfall' ? waterfallPadding : 0);
-    const rawThickness = slot - inset;
-    if (layout === 'waterfall' && effectiveData.length > 0 && !(rawThickness > 0)) {
-      const thicknessName = isVertical ? 'width' : 'height';
-      warnOnceInDev(
-        `${chartName}#${id}:waterfall-zero-width`,
-        `[headless-charts] ${chartName}#${id}: waterfall bars have no ${thicknessName}: each step gets ${+slot.toFixed(1)}px of the bar (${+bandSize.toFixed(1)}px / ${seriesCount} series) and the waterfall padding takes all of it, so the bars are invisible. Reduce the waterfall padding, use fewer series, or widen the bars`,
-      );
-    }
-    if (rawThickness <= 0 && inset && layout !== 'waterfall') {
-      const thicknessName = isVertical ? 'width' : 'height';
-      warnOnceInDev(
-        `${chartName}#${id}:${categoryAxis}.padding`,
-        `${chartName}#${id}: ${categoryAxis}.padding (${inset}) >= bar band (${slot.toFixed(1)}px); bars have no ${thicknessName}.`,
-      );
-    }
-    const thickness = Math.max(0, rawThickness);
-
-    const { duration, delay } = resolveDrawing(drawing);
-
-    const handlers = {
-      over: (event: MouseEvent, d: Row) =>
-        tooltipHandlers.current?.onMouseOver(event, d),
-      move: (event: MouseEvent, d: Row) =>
-        tooltipHandlers.current?.onMouseMove(event, d),
-      leave: () => tooltipHandlers.current?.onMouseLeave(),
-    };
-
-    const barAlong = (value: number) => {
-      const endAt = valueEnd(value);
-      const lo = Math.min(baseline, endAt);
-      const len =
-        Number.isFinite(value) && !inverted ? Math.max(0, Math.abs(endAt - baseline)) : 0;
-      return { lo, len, endAt };
-    };
-
-    const marksG = g
-      .append('g')
-      .attr('class', 'marks')
-      .attr('clip-path', `url(#${clipId})`);
-
-    const segmentAlong = (seg: Segment) => {
-      const a = valueEnd(seg.lo);
-      const b = valueEnd(seg.hi);
-      const len = inverted || !Number.isFinite(seg.lo) ? 0 : Math.abs(b - a);
-      return { lo: Math.min(a, b), len, mid: (a + b) / 2 };
-    };
-    // Segments grow from their side nearer 0.
-    const segmentFrom = (seg: Segment) =>
-      valueEnd(seg.lo >= 0 || seg.hi <= 0 ? (seg.lo >= 0 ? seg.lo : seg.hi) : 0);
-
-    effectiveSeries.forEach((column, seriesIndex) => {
-      if (stacked) {
-        if (effectiveData.some((d) => !Number.isFinite(num(d, column.key)))) {
-          warnOnceInDev(
-            `${chartName}#${id}:${valueAxis}.key:${column.key}`,
-            `${chartName}#${id}: non-numeric value for ${valueAxis}.key "${column.key}"; those bars are drawn empty.`,
-          );
-        }
-        const segs = segments[seriesIndex];
-        const offset = layout === 'waterfall' ? seriesIndex * slot : 0;
-        const barsG = marksG.append('g');
-        if (column.className) barsG.attr('class', column.className);
-        const bars = barsG
-          .selectAll('rect')
-          .data(effectiveData)
-          .enter()
-          .append('rect')
-          .attr('class', (d) =>
-            twMerge(
-              'fill-current',
-              column.classNameNegative && num(d, column.key) < 0
-                ? column.classNameNegative
-                : column.className,
-            ),
-          )
-          .attr('rx', column.rx || 0)
-          .on('mouseenter', handlers.over)
-          .on('mousemove', handlers.move)
-          .on('mouseleave', handlers.leave);
-        const across = isVertical ? 'x' : 'y';
-        const alongAttr = isVertical ? 'y' : 'x';
-        const thick = isVertical ? 'width' : 'height';
-        const long = isVertical ? 'height' : 'width';
-        bars
-          .attr(across, (d) => bandStart(d) + offset)
-          .attr(thick, thickness)
-          .attr(alongAttr, (_, i) => (duration ? segmentFrom(segs[i]) : segmentAlong(segs[i]).lo))
-          .attr(long, (_, i) => (duration ? 0 : segmentAlong(segs[i]).len));
-        if (duration) {
-          bars
-            .transition()
-            .duration(duration)
-            .delay((_, rowIndex) => rowIndex * delay)
-            .attr(alongAttr, (_, i) => segmentAlong(segs[i]).lo)
-            .attr(long, (_, i) => segmentAlong(segs[i]).len);
-        }
-        if (dataLabel) {
-          barsG
-            .selectAll('text')
-            .data(effectiveData)
-            .enter()
-            .append('text')
-            .text((d, i) => {
-              if (dataLabel.text) {
-                return dataLabel.text(d as TData, column as BarSeriesConfig<TData>);
-              }
-              const share = segs[i].share;
-              return share === undefined ? String(d[column.key] ?? '') : PERCENT(share);
-            })
-            .attr('class', twMerge('fill-current', dataLabel.className || ''))
-            .attr('data-testid', 'label')
-            .attr('font-size', '0.5em')
-            .attr('text-anchor', 'middle')
-            .attr('dominant-baseline', 'middle')
-            .attr(across, (d) => bandStart(d) + offset + thickness / 2)
-            .attr(alongAttr, (_, i) => segmentAlong(segs[i]).mid);
-        }
-        return;
-      }
-      if (effectiveData.some((d) => !Number.isFinite(num(d, column.key)))) {
-        warnOnceInDev(
-          `${chartName}#${id}:${valueAxis}.key:${column.key}`,
-          `${chartName}#${id}: non-numeric value for ${valueAxis}.key "${column.key}"; those bars are drawn empty.`,
-        );
-      }
-      const barsG = marksG.append('g');
-      const bars = barsG
-        .selectAll('rect')
-        .data(effectiveData)
-        .enter()
-        .append('rect')
-        .attr('class', (d) =>
-          twMerge(
-            'fill-current',
-            column.classNameNegative && num(d, column.key) < 0
-              ? column.classNameNegative
-              : column.className,
-          ),
-        )
-        .attr('rx', column.rx || 0)
-        .on('mouseenter', handlers.over)
-        .on('mousemove', handlers.move)
-        .on('mouseleave', handlers.leave);
-
-      if (isVertical) {
-        bars
-          .attr('x', (d) => bandStart(d) + seriesIndex * slot)
-          .attr('width', thickness)
-          .attr('y', (d) => (duration ? baseline : barAlong(num(d, column.key)).lo))
-          .attr('height', (d) => (duration ? 0 : barAlong(num(d, column.key)).len));
-        if (duration) {
-          bars
-            .transition()
-            .duration(duration)
-            .delay((_, rowIndex) => rowIndex * delay)
-            .attr('y', (d) => barAlong(num(d, column.key)).lo)
-            .attr('height', (d) => barAlong(num(d, column.key)).len);
-        }
-      } else {
-        bars
-          .attr('y', (d) => bandStart(d) + seriesIndex * slot)
-          .attr('height', thickness)
-          .attr('x', (d) => (duration ? baseline : barAlong(num(d, column.key)).lo))
-          .attr('width', (d) => (duration ? 0 : barAlong(num(d, column.key)).len));
-        if (duration) {
-          bars
-            .transition()
-            .duration(duration)
-            .delay((_, rowIndex) => rowIndex * delay)
-            .attr('x', (d) => barAlong(num(d, column.key)).lo)
-            .attr('width', (d) => barAlong(num(d, column.key)).len);
-        }
-      }
-
-      if (dataLabel) {
-        barsG
-          .selectAll('text')
-          .data(effectiveData)
-          .enter()
-          .append('text')
-          .text((d) =>
-            dataLabel.text
-              ? dataLabel.text(d as TData, column as BarSeriesConfig<TData>)
-              : String(d[column.key] ?? ''),
-          )
-          .attr('class', twMerge('fill-current', dataLabel.className || ''))
-          .attr('data-testid', 'label')
-          .attr('font-size', '0.5em')
-          .attr('text-anchor', () => {
-            if (isVertical) return 'middle';
-            return direction === 'left' ? 'start' : 'end';
-          })
-          .attr('x', (d) => {
-            const { endAt } = barAlong(num(d, column.key));
-            if (isVertical) return bandStart(d) + seriesIndex * slot + thickness / 2;
-            return direction === 'left' ? endAt + 5 : endAt - 2;
-          })
-          .attr('y', (d) => {
-            const value = num(d, column.key);
-            const { endAt } = barAlong(value);
-            if (!isVertical) {
-              return bandStart(d) + (seriesIndex + 1) * slot - slot / 4;
-            }
-            const inside = value < 0 ? 4 : 12;
-            return value < 0 ? endAt - inside : endAt + inside;
-          });
-      }
-    });
-
-    const hitsG = g.append('g').attr('class', 'hits');
-    hitsG
-      .selectAll('rect')
-      .data(effectiveData)
-      .enter()
-      .append('rect')
-      .attr('data-testid', 'bar-hit')
-      .attr('fill', 'transparent')
-      .attr('x', (d) => {
-        if (!isVertical) return plotLeft;
-        if (isTime) return bandStart(d) + bandSize / 2 - slotSize / 2;
-        return bandStart(d);
-      })
-      .attr('y', (d) => (isVertical ? plotTop : bandStart(d)))
-      .attr('width', isVertical ? slotSize : Math.max(0, plotRight - plotLeft))
-      .attr('height', isVertical ? Math.max(0, plotBottom - plotTop) : slotSize)
-      .on('mouseenter', handlers.over)
-      .on('mousemove', handlers.move)
-      .on('mouseleave', handlers.leave);
-
-    referenceLines.forEach((line) => {
-      const pos = isVertical ? line.y : line.x;
-      const wrong = isVertical ? line.x : line.y;
-      if (wrong != null && pos == null) {
-        warnOnceInDev(
-          `${chartName}#${id}:reference-axis`,
-          `[headless-charts] ${chartName}#${id}: referenceLines use ${valueAxis} when orientation is "${orientation}"; ${otherAxis} is ignored.`,
-        );
-        return;
-      }
-      if (!isFiniteNumber(pos)) return;
-      const along = valueScale(pos);
-      const ref = g
-        .append('line')
-        .attr(
-          'class',
-          twMerge('reference-line line stroke-current', line.className),
-        )
-        .attr('stroke', '#dddddd')
-        .attr('clip-path', `url(#${clipId})`);
-      if (isVertical) {
-        ref
-          .attr('x1', plotLeft)
-          .attr('x2', plotRight)
-          .attr('y1', along)
-          .attr('y2', along);
-      } else {
-        ref
-          .attr('x1', along)
-          .attr('x2', along)
-          .attr('y1', plotTop)
-          .attr('y2', plotBottom);
-      }
-    });
-
-    const valueLocation =
-      effectiveSeries.find((col) => col.axis?.location)?.axis?.location
-      ?? (isVertical ? 'left' : 'bottom');
-    // No finite values and no pinned end: the domain is a placeholder, so draw no value ticks.
-    const placeholderDomain = dataMax === undefined && pinEnd === undefined;
-    const tickMax = stacked ? end : dataMax;
-    const valueTicks =
-      effectiveSeries[0]?.axis?.ticks
-      ?? (wholeNumbers && isFiniteNumber(tickMax) && tickMax < 10 ? tickMax : 5);
-    const valueLabel = isBinned
-      ? 'Count'
-      : effectiveSeries.map((column) => column.axis?.label || column.key || '').join(', ');
-    const valueAxisConfig: AxisConfig = {
-      key: effectiveSeries[0]?.key || '',
-      axis: {
-        location: valueLocation as 'top' | 'bottom' | 'left' | 'right',
-        ticks: valueTicks,
-        label: valueLabel,
-      },
-    };
-
-    const categoryLocation = isVertical
-      ? 'bottom'
-      : direction === 'left'
-        ? 'right'
-        : 'left';
-    const categoryAxisConfig: AxisConfig = {
-      ...effectiveCategory,
-      axis: {
-        ...effectiveCategory.axis,
-        location: (effectiveCategory.axis?.location ?? categoryLocation) as 'top' | 'bottom' | 'left' | 'right',
-      },
-    };
-    if (isVertical) {
-      categoryAxisConfig.axis = {
-        ...categoryAxisConfig.axis,
-        location: 'bottom',
-      };
-    } else {
-      categoryAxisConfig.axis = {
-        ...categoryAxisConfig.axis,
-        location: categoryLocation,
-      };
-    }
-
-    const xConfig = isVertical ? categoryAxisConfig : valueAxisConfig;
-    const yConfig = isVertical ? valueAxisConfig : categoryAxisConfig;
-
-    // Narrow the band/time union so each drawAxis call gets one domain type.
-    const xAxisOptions = {
-      g,
-      config: xConfig,
-      dimensions: { width, height },
-      margin,
-      padding,
-      orientation: 'horizontal' as const,
-    };
-    const yAxisOptions = {
-      g,
-      config: yConfig,
-      dimensions: { width, height },
-      margin,
-      padding,
-      orientation: 'vertical' as const,
-    };
-    // The value axis is always linear; assign it inside each branch so
-    // tickFormat/tickValues do not see a band/time union. The category axis
-    // is band or time.
-    let valueDrawn;
-    if (isVertical) {
-      if ('bandwidth' in categoryScale) {
-        drawAxis({ ...xAxisOptions, scale: categoryScale });
-      } else {
-        drawAxis({ ...xAxisOptions, scale: categoryScale });
-      }
-      valueDrawn = drawAxis({ ...yAxisOptions, scale: valueScale });
-      // #99: the left/right y-axis group is translated to the margin, so a
-      // middle-anchored title at x=0 is centred on the axis line and clips
-      // past the SVG edge. Sit the title at the plot's horizontal centre,
-      // matching the x-axis title placement used in the horizontal orientation.
-      if (layout === 'diverging') {
-        const axisX = valueLocation === 'right' ? width - m.right : m.left;
-        const title = valueDrawn.axisG.node()?.querySelector(':scope > text');
-        if (title) {
-          title.setAttribute('x', String(width / 2 - axisX));
-          title.setAttribute('text-anchor', 'middle');
-        }
-      }
-    } else {
-      valueDrawn = drawAxis({ ...xAxisOptions, scale: valueScale });
-      if ('bandwidth' in categoryScale) {
-        drawAxis({ ...yAxisOptions, scale: categoryScale });
-      } else {
-        drawAxis({ ...yAxisOptions, scale: categoryScale });
-      }
-    }
-    const percentAxis = layout === '100%' || (layout === 'diverging' && diverging.percent);
-    if (tickFormat || percentAxis) {
-      const base = tickFormat ? d3format(tickFormat) : PERCENT;
-      // Diverging percent ticks show absolute shares: -40% reads 40%.
-      const formatted = layout === 'diverging' && diverging.percent
-        ? (v: number) => base(Math.abs(v))
-        : base;
-      valueDrawn.axisG.call(
-        valueDrawn.axis.tickFormat(formatted as (v: unknown) => string),
-      );
-    }
-    if (placeholderDomain) {
-      valueDrawn.axisG.call(valueDrawn.axis.tickValues([]));
-    }
-  }, [
-    bandPadding,
-    binConfig,
-    category,
-    categoryBin,
-    categoryKey,
-    chartName,
-    data,
-    dataLabel,
-    direction,
-    diverging,
     layout,
-    waterfallPadding,
-    drawing.delay,
-    drawing.duration,
-    id,
-    isBinned,
-    isTime,
-    isVertical,
-    margin,
-    mismatch,
-    orientation,
-    otherAxis,
-    padding,
-    props.x,
-    referenceLines,
-    series,
-    tickFormat,
-    timeAxis,
-    toDateTime,
+    stackingKey,
+    seriesKeysJoined,
+    pinsSet,
+    wrongReference,
     valueAxis,
-    wholeNumbers,
-    width,
-    height,
+    otherAxis,
+    orientation,
   ]);
 
-  useEffect(() => {
-    if (!measured) return;
-    refreshChart();
-    // A style/className size change reaches refreshChart through useChartSize.
-    const node = svgRef.current;
-    return () => {
-      interruptTransitions(node);
-    };
-  }, [refreshChart, measured]);
+  const timeAxis = (isTime ? props.x : NO_TIME_AXIS) as AxisConfig<TData>;
+  useTimeAxisWarnings(chartName, id, data, timeAxis);
 
+  const binSource = isVertical || categoryBin || !isSeriesArray(props.x) ? category : props.x[0];
+  const categoryKey = isBinned
+    ? category?.key || binSource?.key || '_binLabel'
+    : category?.key ?? '';
+  const categoryScale: ChartScale = isTime
+    ? { type: 'time', key: timeAxis.key, time: timeAxis.time, start: timeAxis.start, end: timeAxis.end, bandPadding }
+    : { type: 'band', key: categoryKey, bandPadding };
+  const valueScale: ChartScale = {
+    type: 'linear',
+    ...(layout === '100%' ? {} : {
+      start: pinnedStart(rawSeries.map((column) => column.start)),
+      end: pinnedEnd(rawSeries.map((column) => column.end)),
+    }),
+    reverse: direction === 'left',
+  };
+  const valueLocation = rawSeries.find((column) => column.axis?.location)?.axis?.location;
+  const valueSide: YSide = isVertical && valueLocation === 'right' ? 'right' : 'left';
+  const categorySide: YSide = direction === 'left' ? 'right' : 'left';
+  const layerSide = isVertical ? valueSide : categorySide;
+  const seriesProp = isBinned ? rawSeries.slice(0, 1) : rawSeries;
+  const categoryAxis = category?.axis;
+
+  // An orientation mismatch draws nothing (the warning says why).
+  if (mismatch) {
+    return <svg id={id} style={style} className={chartClassName(className)} data-testid='bar-chart' />;
+  }
   return (
-    <svg
-      ref={svgRef}
+    <ChartFrameBase
       id={id}
+      data={data}
+      className={className}
       style={style}
-      className={chartClassName(className)}
+      margin={margin}
+      padding={padding}
+      drawing={drawing}
+      tooltip={tooltip}
+      x={isVertical ? categoryScale : valueScale}
+      y={layerSide === 'left' ? { left: isVertical ? valueScale : categoryScale } : { right: isVertical ? valueScale : categoryScale }}
       data-testid='bar-chart'
-    />
+      internal={MARKS_POINTER}
+    >
+      <BarMarks
+            chartName={chartName}
+            yAxis={layerSide}
+            x={isVertical ? undefined : seriesProp}
+            y={isVertical ? seriesProp : undefined}
+            stacking={stacking}
+            waterfall={waterfall}
+            dataLabel={dataLabel as BarDataLabel}
+            inset={category?.padding}
+            bin={binConfig}
+            binAxis={isBinned ? { ...binSource, key: binSource?.key ?? '' } : undefined}
+          />
+          {referenceLines.map((line, i) => {
+            const at = isVertical ? line.y : line.x;
+            return isFiniteNumber(at) ? (
+              <ReferenceLine
+                key={i}
+                {...(isVertical ? { y: at, yAxis: valueSide } : { x: at })}
+                className={line.className}
+              />
+            ) : null;
+          })}
+          <Axis
+            side={isVertical ? 'bottom' : valueLocation === 'top' ? 'top' : 'bottom'}
+            {...(isVertical ? { label: categoryAxis?.label, ticks: categoryAxis?.ticks } : valueAxisProps(rawSeries, isBinned, tickFormat, wholeNumbers))}
+          />
+          <Axis
+            side={layerSide}
+            {...(isVertical ? valueAxisProps(rawSeries, isBinned, tickFormat, wholeNumbers) : { label: categoryAxis?.label, ticks: categoryAxis?.ticks })}
+          />
+    </ChartFrameBase>
   );
 };
+
+const MARKS_POINTER: FrameInternals = { pointer: 'marks' };
+
+/** BarChart's value-axis title (series labels, or Count when binned), ticks and format. */
+const valueAxisProps = (
+  series: BarSeriesConfig[],
+  isBinned: boolean,
+  tickFormat: string | undefined,
+  wholeNumbers: boolean,
+) => ({
+  label: isBinned ? 'Count' : series.map((column) => column.axis?.label || column.key || '').join(', '),
+  ticks: isBinned ? undefined : series[0]?.axis?.ticks,
+  tickFormat,
+  wholeNumbers,
+});
 
 /* catalog:start */
 /**
@@ -1464,5 +1200,8 @@ export const BarRenderer = <TData,>(
 const BarChart = <TData = any,>(props: BarChartProps<TData>) => (
   <BarRenderer<TData> {...props} chartName='BarChart' />
 );
+
+/** Bars for a `<ChartFrame>` composition; see {@link BarMarks}. */
+BarChart.Marks = BarMarks;
 
 export default BarChart;

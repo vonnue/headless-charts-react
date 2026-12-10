@@ -5,6 +5,7 @@ import { mergeTailwindClasses } from '@/utils';
 // Linear Charts
 export { default as AreaChart } from '@/components/linear/AreaChart';
 export { default as LineChart } from '@/components/linear/LineChart';
+export type { LineChartProps, LineMarksProps, LineMarksSeries } from '@/components/linear/LineChart';
 export { default as ColumnChart } from '@/components/linear/ColumnChart';
 export { default as ColumnChartStacked } from '@/components/linear/ColumnChartStacked';
 export { default as BarChart } from '@/components/linear/BarChart';
@@ -15,6 +16,8 @@ export type {
   BarChartProps,
   BarChartVerticalProps,
   BarDataLabel,
+  BarMarksProps,
+  BarMarksSeries,
   BarReferenceLine,
   BarSeriesConfig,
   BarStacking,
@@ -24,6 +27,31 @@ export type {
   ColumnChartStackedProps,
 } from '@/components/linear/BarChart';
 export { default as BarChartStacked } from '@/components/linear/BarChartStacked';
+
+// Composition (#101): one frame, shared scales, several marks
+export { default as ChartFrame } from '@/components/ChartFrame';
+export { Axis, ReferenceLine, useChartFrame } from '@/components/ChartFrame';
+export type {
+  AxisProps,
+  BandScaleConfig,
+  ChartFrameLayer,
+  ChartFrameProps,
+  ChartFrameTooltipDatum,
+  ChartFrameTooltipRow,
+  ChartScale,
+  ChartScaleType,
+  DrawContext,
+  FrameScale,
+  FrameScales,
+  MeasureContext,
+  YSide,
+  LayerMeasure,
+  LayerPaint,
+  LinearScaleConfig,
+  ReferenceLineProps,
+  ScaleAxis,
+  TimeScaleConfig,
+} from '@/components/ChartFrame';
 export { default as LollipopChart } from '@/components/linear/LollipopChart';
 export type {
   LollipopChartProps,

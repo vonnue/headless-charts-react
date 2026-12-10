@@ -15,6 +15,7 @@ The same information is available programmatically: `import { chartCatalog, deci
 - Tooltips are opt-in: pass `tooltip={{}}` for defaults, `tooltip={{ keys: [...] }}` to choose fields, or `tooltip={{ html: (d) => string }}` to take over rendering.
 - Animation is opt-in via `drawing={{ duration, delay }}`; charts render instantly by default.
 - Axis keys support dot paths into nested objects (e.g. `{ key: "user.score" }`).
+- To combine marks on shared scales (bars and a line, a second y axis on the right), compose `BarChart.Marks` and `LineChart.Marks` with `<Axis>` and `<ReferenceLine>` inside `<ChartFrame x={{ type: "band" | "linear" | "time", key }}>`. Cartesian charts only. The frame's tooltip is on by default and shows every layer at the closest shared x.
 
 ## If a chart type was named
 

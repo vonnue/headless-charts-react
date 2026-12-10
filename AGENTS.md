@@ -47,6 +47,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | Diverging stacked bar chart, likert chart, likert scale chart, diverging stacked column chart | [`BarChart`](#barchart) | Set `stacking={{ type: 'diverging', negative: ['strongly_disagree', 'disagree'], neutral: 'neutral' }}`. List series in scale order; the last `negative` key and the first positive key touch 0; `neutral` is split across 0; `percent: true` normalises each row to 100%. The example is horizontal. Use a diverging palette (RdBu, BrBG) with grey for neutral. |
 | Donut chart, doughnut chart, ring chart | [`PieChart`](#piechart) | Set `innerRadius` above 0. Values are a fraction of `outerRadius`, so `innerRadius={0.5}` hollows half the radius. |
 | Dual-axis line chart, two axis chart, secondary axis chart, combo chart | [`LineChart`](#linechart) | Give the second series `axis: { location: "right" }` and widen `margin.right`. Label the scales with `yLeftLabel` and `yRightLabel`. |
+| Fan chart, forecast bands, projection fan | [`AreaChart`](#areachart) | Set `bands` to an array of `{ low, high, className?, label? }`, outermost first. The central series in `y` is drawn as a line on top of the bands. Stacking is ignored. |
 | FunnelChart, funnel, funnel chart, conversion funnel | [`FunnelChart`](#funnelchart) | Base component, no extra configuration |
 | Gantt chart, gantt, schedule chart, project timeline, swimlane chart | [`TimeLineChart`](#timelinechart) | Pass both `events.startKey` and `events.endKey` with `events.isTime: true`, and set `y` to the lane key. Spans render as rects; overlapping work in a lane is visible as stacked bars. |
 | Histogram, frequency distribution, binned column chart, frequency chart | [`BarChart`](#barchart) | Set `x={{ key: "score", bin: { count: 8 } }}` and `y={[{ key: "count" }]}`. Pass the raw rows as `data` — binning and counting happen internally. Use `bin.thresholds` for explicit edges. |
@@ -341,6 +342,38 @@ A stacked area chart that splits around a zero baseline, stacking positive serie
     { key: 'outflow', className: 'text-red-700' },
   ]}
   stacking={{ type: 'diverging' }}
+/>
+```
+
+#### Fan chart (AreaChart)
+
+An area chart that shows a central forecast or median line with nested uncertainty bands around it.
+
+**Also called:** forecast bands, projection fan
+
+**Configuration:** Set `bands` to an array of `{ low, high, className?, label? }`, outermost first. The central series in `y` is drawn as a line on top of the bands. Stacking is ignored.
+
+**Use when**
+
+- Showing a forecast, projection, or estimate with nested confidence or prediction intervals
+- A median or mean line needs context from uncertainty bands (e.g. 90% and 50%)
+
+**Do not use when**
+
+- The bands are stacked parts of a total rather than intervals around a central series — use a plain stacked AreaChart
+- There is no uncertainty interval, only a single series — use LineChart
+
+```tsx
+<AreaChart
+  id="forecast-fan"
+  className="w-full h-64"
+  data={data}
+  x={{ key: 'year' }}
+  y={[{ key: 'median', className: 'text-blue-800' }]}
+  bands={[
+    { low: 'p05', high: 'p95', className: 'text-blue-200', label: '90%' },
+    { low: 'p25', high: 'p75', className: 'text-blue-400', label: '50%' },
+  ]}
 />
 ```
 

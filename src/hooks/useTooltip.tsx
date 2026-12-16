@@ -13,6 +13,14 @@ export interface TooltipProps {
   tooltip?: TooltipConfig;
   defaultHtml?: (d: any, i?: number) => string;
   id?: string;
+  /** Px from the pointer to the tooltip's top-left corner. Default `{ x: 10, y: 20 }`. */
+  offset?: { x?: number; y?: number };
+  /**
+   * Apply `tooltip.style` to the element when it is shown. Off by default so
+   * charts that never read `style` render as before; LineChart and
+   * `ChartFrame` compositions turn it on.
+   */
+  applyStyle?: boolean;
 }
 
 interface TooltipState {
@@ -25,6 +33,11 @@ interface TooltipState {
   /** Latest config, so handlers read current props. */
   tooltip?: TooltipConfig;
   defaultHtml?: TooltipProps['defaultHtml'];
+  offsetX: number;
+  offsetY: number;
+  applyStyle: boolean;
+  /** `tooltip.style` keys last applied, so dropped keys can be cleared */
+  styled: string[];
   /** True once the missing-event warning has been logged by this instance. */
   warnedMissingEvent: boolean;
 }
@@ -106,6 +119,12 @@ const ensureElement = (state: TooltipState, id?: string): HTMLDivElement => {
   return state.element;
 };
 
+const place = (state: TooltipState, div: Selection<HTMLDivElement, unknown, null, undefined>, event: unknown) => {
+  const [bX, bY] = pointer(event, select('body'));
+  div.style('left', `${bX + state.offsetX}px`);
+  div.style('top', `${bY + state.offsetY}px`);
+};
+
 /**
  * Owns one `div#tooltip-${id}` on `document.body` per mounted instance.
  *
@@ -123,21 +142,28 @@ const useTooltip = ({
   tooltip,
   defaultHtml,
   id,
+  offset,
+  applyStyle = false,
 }: TooltipProps): UseTooltipResult => {
+  const offsetX = offset?.x ?? 10;
+  const offsetY = offset?.y ?? 20;
   const stateRef = useRef<TooltipState>({
     element: null,
     owned: false,
     mounted: false,
     tooltip,
     defaultHtml,
+    offsetX,
+    offsetY,
+    applyStyle,
+    styled: [],
     warnedMissingEvent: false,
   });
 
   // Runs after every render, before the [id] effect (declared below), so the
   // element is created with the current config.
   useIsomorphicLayoutEffect(() => {
-    stateRef.current.tooltip = tooltip;
-    stateRef.current.defaultHtml = defaultHtml;
+    Object.assign(stateRef.current, { tooltip, defaultHtml, offsetX, offsetY, applyStyle });
   });
 
   // A layout effect (in the browser) so the element exists before passive
@@ -179,9 +205,13 @@ const useTooltip = ({
       );
     }
 
-    const [bX, bY] = pointer(event, select('body'));
-    div.style('left', `${bX + 10}px`);
-    div.style('top', `${bY + 20}px`);
+    if (state.applyStyle) {
+      const style = config?.style ?? {};
+      state.styled.filter((key) => !(key in style)).forEach((key) => div.style(key, null));
+      Object.entries(style).forEach(([key, value]) => div.style(key, value));
+      state.styled = Object.keys(style);
+    }
+    place(state, div, event);
     div.html(
       config?.html // If tooltip.html exists
         ? config.html(d) // Call it
@@ -213,10 +243,7 @@ const useTooltip = ({
       }
       return;
     }
-    const div = select(ensureElement(state, id));
-    const [bX, bY] = pointer(event, select('body'));
-    div.style('left', `${bX + 10}px`);
-    div.style('top', `${bY + 20}px`);
+    place(state, select(ensureElement(state, id)), event);
   };
 
   const onMouseLeave = () => {

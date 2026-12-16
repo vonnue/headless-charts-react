@@ -13,13 +13,21 @@ import {
 import { renderAgentsMarkdown, renderCatalogJson } from './render';
 import { isNamedChartType } from './types';
 
-/** Component names re-exported from the package entry point. */
+/**
+ * Exports that are composition primitives, not charts: they have no meta.ts
+ * and no catalog entry (#101).
+ */
+const NOT_CHARTS = ['ChartFrame', 'Axis', 'ReferenceLine'];
+
+/** Chart component names re-exported from the package entry point. */
 const exportedComponents = (): string[] =>
   [
     ...indexSource.matchAll(
       /export \{ default as (\w+) \} from '@\/components\/[^']+'/g,
     ),
-  ].map((match) => match[1]);
+  ]
+    .map((match) => match[1])
+    .filter((name) => !NOT_CHARTS.includes(name));
 
 const catalogNames = chartCatalog.map((chart) => chart.name);
 /** Exported components that render a catalog chart with props pinned. */

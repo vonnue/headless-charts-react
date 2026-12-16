@@ -108,5 +108,10 @@
     "vite-plugin-dts": "^4.5.4",
     "vite-tsconfig-paths": "^5.1.4",
     "vitest": "^4.1.12"
+  },
+  "resolutions": {
+    "glob@^13.0.1": "^14.0.6",
+    "minimatch@10.2.3": "^11.0.8",
+    "minimatch@^9.0.3": "^11.0.8"
   }
 }

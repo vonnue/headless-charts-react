@@ -723,7 +723,7 @@ export const BoxPlotRenderer = <TData,>(
  *   axis with `valueKey`
  *
  * **Avoid when**
- * - Every underlying point should be visible — use ScatterPlot
+ * - Every underlying point should be visible — use BeeswarmChart
  * - The interval is a plain min–max rather than a statistical summary — use
  *   RangePlot
  * - The audience will not read quartiles; a histogram via BarChart with
@@ -832,7 +832,9 @@ export const BoxPlotRenderer = <TData,>(
  * ```
  *
  * @see RangePlot — showing a plain min–max interval rather than quartiles
- * @see ScatterPlot — individual records should stay visible
+ * @see BeeswarmChart — every raw observation should stay visible as a
+ *   packed, non-overlapping dot
+ * @see ScatterPlot — two continuous measures should stay visible
  * @see BarChart — a histogram of one group is enough — set `x.bin`
  * @see ViolinChart — the full density, not just the five-number summary,
  *   matters

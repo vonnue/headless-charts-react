@@ -71,14 +71,15 @@ const meta: ChartMeta = {
     'Statistics should be derived from raw rows — set `bin` on the category axis with `valueKey`',
   ],
   avoidWhen: [
-    'Every underlying point should be visible — use ScatterPlot',
+    'Every underlying point should be visible — use BeeswarmChart',
     'The interval is a plain min–max rather than a statistical summary — use RangePlot',
     'The audience will not read quartiles; a histogram via BarChart with `x.bin` is more intuitive',
     'Only the central value matters — use BarChart',
   ],
   alternatives: [
     { name: 'RangePlot', when: 'showing a plain min–max interval rather than quartiles' },
-    { name: 'ScatterPlot', when: 'individual records should stay visible' },
+    { name: 'BeeswarmChart', when: 'every raw observation should stay visible as a packed, non-overlapping dot' },
+    { name: 'ScatterPlot', when: 'two continuous measures should stay visible' },
     { name: 'BarChart', when: 'a histogram of one group is enough — set `x.bin`' },
     { name: 'ViolinChart', when: 'the full density, not just the five-number summary, matters' },
   ],

@@ -313,7 +313,7 @@ describe('catalog (#41 tests 10 and 21)', () => {
     ['horizontal waterfall chart', 'Horizontal waterfall chart'],
   ])('"%s" resolves to BarChart + %s', (request, variant) => {
     const hit = resolveChartRequest(request);
-    expect(hit?.chart.name).toBe('BarChart');
+    expect(hit?.chart?.name).toBe('BarChart');
     expect(hit?.variant?.name).toBe(variant);
   });
 

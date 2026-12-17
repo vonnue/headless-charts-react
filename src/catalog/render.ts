@@ -1,6 +1,13 @@
-import { ChartMeta, ChartWrapper, DecisionBranch, isNamedChartType } from './types';
+import { CatalogRecipe, ChartMeta, ChartWrapper, DecisionBranch, isNamedChartType } from './types';
 
 const WRAPPER_REMOVAL = 'Will be removed in 0.4.0.';
+
+/** Stable heading id for generated markdown (component names stay unpunctuated). */
+const catalogAnchor = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 
 const listWrapperNames = (names: string[]): string => {
   const ticks = names.map((name) => `\`${name}\``);
@@ -71,6 +78,7 @@ export const renderAgentsMarkdown = (
   catalog: ChartMeta[],
   decisionTree: DecisionBranch[],
   globalRules: string[],
+  recipes: CatalogRecipe[] = [],
 ): string => {
   const lines: string[] = [];
 
@@ -83,7 +91,7 @@ export const renderAgentsMarkdown = (
   );
   lines.push('');
   lines.push(
-    'The same information is available programmatically: `import { chartCatalog, decisionTree } from "@headless-charts/react"`, or read `catalog.json` from the package root.',
+    'The same information is available programmatically: `import { chartCatalog, catalogRecipes, decisionTree } from "@headless-charts/react"`, or read `catalog.json` from the package root.',
   );
   lines.push('');
 
@@ -125,6 +133,14 @@ export const renderAgentsMarkdown = (
     });
   });
 
+  recipes.forEach((recipe) => {
+    rows.push({
+      asked: [recipe.name, ...recipe.aliases].join(', '),
+      render: `[composition](#${catalogAnchor(recipe.name)})`,
+      config: recipe.summary,
+    });
+  });
+
   rows
     .sort((a, b) => a.asked.localeCompare(b.asked))
     .forEach((row) => lines.push(`| ${row.asked} | ${row.render} | ${row.config} |`));
@@ -133,6 +149,30 @@ export const renderAgentsMarkdown = (
     "Also being removed in 0.4.0: `TooltipObjectType`, `useTooltip`'s `tooltipDiv` return, and BoxPlot `y.min` / `y.max` (vertical, replaced by `y.start` / `y.end`) and `x.min` / `x.max` (horizontal, replaced by `x.start` / `x.end`).",
   );
   lines.push('');
+
+  if (recipes.length) {
+    lines.push('## Recipes');
+    lines.push('');
+    lines.push(
+      'These are composition snippets, not a component of their own. Import `ChartFrame`, `Axis`, and the `Marks` you use from `@headless-charts/react`, then copy the example.',
+    );
+    lines.push('');
+    recipes.forEach((recipe) => {
+      // Explicit id so links stay stable when GitHub's heading slug differs
+      // (e.g. "Bars + line" slugs as bars--line, catalogAnchor is bars-line).
+      lines.push(`<a id="${catalogAnchor(recipe.name)}"></a>`);
+      lines.push(`### ${recipe.name}`);
+      lines.push('');
+      lines.push(recipe.summary);
+      lines.push('');
+      lines.push(`**Also called:** ${recipe.aliases.join(', ')}`);
+      lines.push('');
+      lines.push('```tsx');
+      lines.push(recipe.example);
+      lines.push('```');
+      lines.push('');
+    });
+  }
 
   lines.push('## Decision table');
   lines.push('');
@@ -273,11 +313,13 @@ export const renderAgentsMarkdown = (
 
     lines.push('**Consider instead**');
     lines.push('');
-    chart.alternatives.forEach((alternative) =>
-      lines.push(
-        `- [\`${alternative.name}\`](#${alternative.name.toLowerCase()}) — ${alternative.when}`,
-      ),
-    );
+    chart.alternatives.forEach((alternative) => {
+      const recipe = recipes.find((entry) => entry.name === alternative.name);
+      const href = recipe
+        ? catalogAnchor(recipe.name)
+        : alternative.name.toLowerCase();
+      lines.push(`- [\`${alternative.name}\`](#${href}) — ${alternative.when}`);
+    });
     lines.push('');
   });
 
@@ -289,6 +331,7 @@ export const renderCatalogJson = (
   catalog: ChartMeta[],
   decisionTree: DecisionBranch[],
   globalRules: string[],
+  recipes: CatalogRecipe[] = [],
 ): string =>
   `${JSON.stringify(
     {
@@ -297,6 +340,7 @@ export const renderCatalogJson = (
         'Machine-readable guide to which chart in @headless-charts/react suits which question and data shape.',
       globalRules,
       decisionTree,
+      recipes,
       charts: catalog,
     },
     null,

@@ -69,6 +69,7 @@ const meta: ChartMeta = {
     { name: 'SpineChart', when: 'two opposing measures per category' },
     { name: 'LineChart', when: 'the axis is continuous time with many points' },
     { name: 'BoxPlot', when: 'groups should be compared by summary statistics rather than the full distribution' },
+    { name: 'Bars + line', when: 'a line should be overlaid on the bars, e.g. a rate against a volume' },
   ],
   requiredProps: ['id', 'data', 'x', 'y'],
   example: `<BarChart

@@ -239,6 +239,19 @@
       ]
     }
   ],
+  "recipes": [
+    {
+      "kind": "recipe",
+      "name": "Bars + line",
+      "aliases": [
+        "combo chart",
+        "bar and line chart",
+        "dual axis bar line"
+      ],
+      "summary": "Composes a bar series and a line series on shared scales with ChartFrame: one x, a second y on the right, and one tooltip.",
+      "example": "<ChartFrame\n  id=\"revenue-vs-margin\"\n  className=\"w-full h-64\"\n  data={data}\n  x={{ type: 'band', key: 'month' }}\n  y={{ left: { type: 'linear', start: 0 }, right: { type: 'linear' } }}\n  margin={{ right: 50 }}\n>\n  <BarChart.Marks y={[{ key: 'revenue', className: 'text-blue-500' }]} />\n  <LineChart.Marks y={[{ key: 'margin', className: 'text-amber-500' }]} yAxis=\"right\" />\n  <Axis side=\"bottom\" />\n  <Axis side=\"left\" />\n  <Axis side=\"right\" tickFormat=\".0%\" />\n</ChartFrame>"
+    }
+  ],
   "charts": [
     {
       "name": "AreaChart",
@@ -490,6 +503,10 @@
         {
           "name": "BoxPlot",
           "when": "groups should be compared by summary statistics rather than the full distribution"
+        },
+        {
+          "name": "Bars + line",
+          "when": "a line should be overlaid on the bars, e.g. a rate against a volume"
         }
       ],
       "requiredProps": [
@@ -839,6 +856,10 @@
         {
           "name": "SparklineChart",
           "when": "more than ~8 series would overplot; one comparable row per series"
+        },
+        {
+          "name": "Bars + line",
+          "when": "one series is a volume or count that should be drawn as bars, not a second line"
         }
       ],
       "requiredProps": [
@@ -895,8 +916,7 @@
           "name": "Dual-axis line chart",
           "aliases": [
             "two axis chart",
-            "secondary axis chart",
-            "combo chart"
+            "secondary axis chart"
           ],
           "summary": "Plots two series against independent left and right scales so measures in different units can share one plot.",
           "how": "Give the second series `axis: { location: \"right\" }` and widen `margin.right`. Label the scales with `yLeftLabel` and `yRightLabel`.",

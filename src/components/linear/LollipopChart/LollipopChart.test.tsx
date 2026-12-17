@@ -912,7 +912,7 @@ describe('25: catalog', () => {
     ['time series lollipop chart', 'Time-scaled lollipop chart', undefined],
   ] as const)('"%s" resolves as stated (variant %s, wrapper %s)', (name, variant, wrapper) => {
     const resolved = resolveChartRequest(name);
-    expect(resolved?.chart.name).toBe('LollipopChart');
+    expect(resolved?.chart?.name).toBe('LollipopChart');
     expect(resolved?.variant?.name).toBe(variant);
     expect(resolved?.wrapper).toBe(wrapper);
   });

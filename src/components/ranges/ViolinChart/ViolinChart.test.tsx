@@ -1279,21 +1279,27 @@ describe('ViolinChart', () => {
   });
 
   it("33: catalog — violin / violin plot / violin chart resolve to ViolinChart; raincloud plot resolves to the Raincloud variant; reserved aliases do not collide; meta.category is 'ranges' and distribution is the primary intent on that decisionTree branch", () => {
-    expect(resolveChartRequest('violin')?.chart.name).toBe('ViolinChart');
-    expect(resolveChartRequest('violin plot')?.chart.name).toBe('ViolinChart');
-    expect(resolveChartRequest('violin chart')?.chart.name).toBe('ViolinChart');
+    expect(resolveChartRequest('violin')?.chart?.name).toBe('ViolinChart');
+    expect(resolveChartRequest('violin plot')?.chart?.name).toBe('ViolinChart');
+    expect(resolveChartRequest('violin chart')?.chart?.name).toBe('ViolinChart');
 
     const rain = resolveChartRequest('raincloud plot');
-    expect(rain?.chart.name).toBe('ViolinChart');
+    expect(rain?.chart?.name).toBe('ViolinChart');
     expect(rain?.variant?.name).toBe('Raincloud plot');
 
-    expect(resolveChartRequest('density plot')?.chart.name).toBe('ScatterPlot');
-    expect(resolveChartRequest('grouped distribution plot')?.chart.name).toBe(
+    expect(resolveChartRequest('density plot')?.chart?.name).toBe('ScatterPlot');
+    expect(resolveChartRequest('grouped distribution plot')?.chart?.name).toBe(
       'BoxPlot'
     );
-    expect(resolveChartRequest('heatmap')?.chart.name).toBe('WaffleChart');
-    expect(resolveChartRequest('slope chart')?.chart.name).toBe('CometPlot');
-    expect(resolveChartRequest('combo chart')?.chart.name).toBe('LineChart');
+    expect(resolveChartRequest('heatmap')?.chart?.name).toBe('WaffleChart');
+    expect(resolveChartRequest('slope chart')?.chart?.name).toBe('CometPlot');
+    const combo = resolveChartRequest('combo chart');
+    expect(combo?.recipe?.name).toBe(
+      'Bars + line',
+    );
+    expect(combo?.chart?.name).not.toBe(
+      'LineChart',
+    );
     for (const alias of [
       'density plot',
       'grouped distribution plot',
@@ -1301,7 +1307,7 @@ describe('ViolinChart', () => {
       'slope chart',
       'combo chart',
     ]) {
-      expect(resolveChartRequest(alias)?.chart.name).not.toBe('ViolinChart');
+      expect(resolveChartRequest(alias)?.chart?.name).not.toBe('ViolinChart');
     }
 
     const meta = resolveChartRequest('ViolinChart')?.chart;

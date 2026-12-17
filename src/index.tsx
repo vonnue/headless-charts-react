@@ -90,6 +90,7 @@ export type {
 // See AGENTS.md for the generated decision table.
 export {
   chartCatalog,
+  catalogRecipes,
   chartTypeIndex,
   chartWrapperIndex,
   getChartMeta,
@@ -98,10 +99,11 @@ export {
   decisionTree,
   globalRules,
 } from '@/catalog';
-export type { ChartTypeEntry, ChartWrapperEntry } from '@/catalog';
-export { isNamedChartType } from '@/catalog/types';
+export type { ChartTypeEntry, ChartWrapperEntry, ResolvedChartRequest } from '@/catalog';
+export { isNamedChartType, isCatalogRecipe } from '@/catalog/types';
 export type {
   ChartMeta,
+  CatalogRecipe,
   ChartIntent,
   ChartCategory,
   ChartDataSpec,

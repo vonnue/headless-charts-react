@@ -795,19 +795,19 @@ describe('26: catalog', () => {
     ['time series box plot', 'Time-scaled box plot'],
   ])('"%s" resolves to BoxPlot (variant %s)', (name, variant) => {
     const resolved = resolveChartRequest(name);
-    expect(resolved?.chart.name).toBe('BoxPlot');
+    expect(resolved?.chart?.name).toBe('BoxPlot');
     expect(resolved?.variant?.name).toBe(variant);
     expect(resolved?.wrapper).toBeUndefined();
   });
 
   it('wrapper names resolve to BoxPlot with the wrapper and its variant', () => {
     const h = resolveChartRequest('BoxPlotH');
-    expect(h?.chart.name).toBe('BoxPlot');
+    expect(h?.chart?.name).toBe('BoxPlot');
     expect(h?.wrapper).toBe('BoxPlotH');
     expect(h?.variant?.name).toBe('Horizontal box plot');
     expect(h?.variant?.how).toContain('orientation="horizontal"');
     const v = resolveChartRequest('BoxPlotV');
-    expect(v?.chart.name).toBe('BoxPlot');
+    expect(v?.chart?.name).toBe('BoxPlot');
     expect(v?.wrapper).toBe('BoxPlotV');
     expect(v?.variant).toBeUndefined();
     expect(getChartMeta('BoxPlotV')?.name).toBe('BoxPlot');

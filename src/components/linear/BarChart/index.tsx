@@ -1195,6 +1195,8 @@ const valueAxisProps = (
  * @see LineChart — the axis is continuous time with many points
  * @see BoxPlot — groups should be compared by summary statistics rather
  *   than the full distribution
+ * @see Bars + line — a line should be overlaid on the bars, e.g. a rate
+ *   against a volume
  */
 /* catalog:end */
 const BarChart = <TData = any,>(props: BarChartProps<TData>) => (

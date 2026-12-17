@@ -141,10 +141,10 @@
   },
   "src/components/linear/AreaChart/index.tsx": {
     "@typescript-eslint/ban-ts-comment": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 10
     },
     "@typescript-eslint/no-unused-expressions": {
       "count": 3

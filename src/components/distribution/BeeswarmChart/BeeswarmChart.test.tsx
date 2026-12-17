@@ -362,12 +362,12 @@ describe('BeeswarmChart', () => {
   });
 
   it("resolveChartRequest('beeswarm'), 'dot strip' and 'swarm plot' return BeeswarmChart", () => {
-    expect(resolveChartRequest('BeeswarmChart')?.chart.name).toBe(
+    expect(resolveChartRequest('BeeswarmChart')?.chart?.name).toBe(
       'BeeswarmChart'
     );
-    expect(resolveChartRequest('beeswarm')?.chart.name).toBe('BeeswarmChart');
-    expect(resolveChartRequest('dot strip')?.chart.name).toBe('BeeswarmChart');
-    expect(resolveChartRequest('swarm plot')?.chart.name).toBe('BeeswarmChart');
+    expect(resolveChartRequest('beeswarm')?.chart?.name).toBe('BeeswarmChart');
+    expect(resolveChartRequest('dot strip')?.chart?.name).toBe('BeeswarmChart');
+    expect(resolveChartRequest('swarm plot')?.chart?.name).toBe('BeeswarmChart');
   });
 
   it('is listed on the distribution decision-tree branch', () => {

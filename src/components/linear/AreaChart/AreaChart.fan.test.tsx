@@ -515,7 +515,7 @@ describe('AreaChart fan-chart catalog routing (#103)', () => {
     "resolveChartRequest('%s') returns AreaChart with the Fan chart variant",
     (name) => {
       const resolved = resolveChartRequest(name);
-      expect(resolved?.chart.name).toBe('AreaChart');
+      expect(resolved?.chart?.name).toBe('AreaChart');
       expect(resolved?.variant?.name).toBe('Fan chart');
     }
   );

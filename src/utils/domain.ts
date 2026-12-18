@@ -147,7 +147,7 @@ export const niceDomain = (
 /**
  * The continuous extent of `value` over one or more row lists, with finite
  * `start` / `end` pins winning (#148). Shared by every chart whose x domain
- * is "data extent, then pin" (LineChart and BarChart through `ChartFrame`).
+ * is "data extent, then pin" (LineChart and BarChart through `ChartFrame`, and AreaChart).
  *
  * - Sparse holes are skipped, as with `Array#map`.
  * - Rows are walked only when an end is unpinned, so an accessor such as

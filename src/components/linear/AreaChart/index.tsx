@@ -30,12 +30,28 @@ import { zoom } from 'd3-zoom';
 import * as d3 from 'd3';
 import { drawAxis } from '@/hooks/useAxis';
 import useChartSize from '@/hooks/useChartSize';
+import { warnOnceInDev } from '@/utils/devEnvironment';
+import {
+  resolveSurplusBaseline,
+  segmentLinePath,
+  signRunPaths,
+  splitSegments,
+  splitSignRuns,
+  type AreaSurplusDeficitConfig,
+  type SurplusPoint,
+} from './surplusDeficit';
+
+export type {
+  AreaSurplusDeficitBaseline,
+  AreaSurplusDeficitConfig,
+} from './surplusDeficit';
 
 /**
  * Props for AreaChart.
  *
  * Performance: the chart redraws whenever `data`, `x`, `y`, `stacking`,
- * `bands`, `drawing`, `padding`, `margin` or `zooming` change by reference. Hoist these config
+ * `bands`, `surplusDeficit`, `drawing`, `padding`, `margin` or `zooming`
+ * change by reference. Hoist these config
  * objects and arrays to module scope or wrap them in `useMemo`; inline
  * literals (e.g. `x={{ key: 'year' }}`) are new on every parent render, so the
  * chart is torn down and redrawn each time, which resets the zoom. `className`,
@@ -85,6 +101,18 @@ export interface AreaChartProps<TData = any> extends ChartProps<TData> {
    * empty array, for the usual stacked-area behaviour.
    */
   bands?: AreaBandConfig[];
+  /**
+   * Surplus/deficit mode. `true` fills each `y` series against 0; an object
+   * configures the baseline (a number, or `{ key }` for another series) and
+   * the colours. The area between each series and the reference is filled
+   * in `positiveClassName` where the series is above the reference and in
+   * `negativeClassName` where it is below, split where the lines cross.
+   * Series are drawn as lines at their raw values: stacking is turned off,
+   * and a `stacking` prop passed alongside logs a dev warning. When `bands`
+   * is a non-empty array it wins, with a dev warning. `false`, `undefined`
+   * or `null` leaves the chart as it is.
+   */
+  surplusDeficit?: boolean | AreaSurplusDeficitConfig;
 
   padding?: {
     top?: number;
@@ -144,6 +172,10 @@ const DEFAULT_STYLE = {};
  * - Fan chart — Set `bands` to an array of `{ low, high, className?, label?
  *   }`, outermost first. The central series in `y` is drawn as a line on top
  *   of the bands. Stacking is ignored.
+ * - Surplus/deficit filled line — Set `surplusDeficit` (baseline 0),
+ *   `surplusDeficit={{ baseline: 50 }}` for a fixed baseline, or
+ *   `surplusDeficit={{ baseline: { key: "plan" } }}` to compare with another
+ *   series. Stacking is turned off and series are drawn at their raw values.
  * - Time-scaled area chart — Set `x.scalingFunction: "time"` with
  *   `x.time.format`, or `x.time.isISO` for ISO strings. ISO dates are read,
  *   placed and labelled in UTC by default, so calendar days (`2025-01-31`)
@@ -231,6 +263,18 @@ const DEFAULT_STYLE = {};
  * />
  * ```
  *
+ * @example Surplus/deficit filled line
+ * ```tsx
+ * <AreaChart
+ *   id="actual-vs-plan"
+ *   className="w-full h-64"
+ *   data={data}
+ *   x={{ key: 'month' }}
+ *   y={[{ key: 'actual', className: 'text-blue-800' }]}
+ *   surplusDeficit={{ baseline: { key: 'plan' } }}
+ * />
+ * ```
+ *
  * @example Time-scaled area chart
  * ```tsx
  * <AreaChart
@@ -249,8 +293,8 @@ const DEFAULT_STYLE = {};
  * @see PieChart — showing composition at one point in time only
  */
 /* catalog:end */
-const AreaChart = <TData = any,>({
-  data = EMPTY_DATA as TData[],
+const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
+  const { data = EMPTY_DATA as TData[],
   id,
   className,
   x,
@@ -264,7 +308,10 @@ const AreaChart = <TData = any,>({
   margin = DEFAULT_MARGIN,
   zooming,
   style = DEFAULT_STYLE,
-}: AreaChartProps<TData>) => {
+  surplusDeficit,
+} = props;
+  // Detected on the props object: the default above hides whether the caller passed it.
+  const stackingPassed = 'stacking' in props;
   const d3Format = x.time?.format || '%Y-%m-%d';
   const { isISO: xTimeIsISO, utc: xTimeUtc } = x.time ?? {};
   // In UTC when x.time.utc is on (the default for isISO, #25), else local.
@@ -281,6 +328,17 @@ const AreaChart = <TData = any,>({
       }),
     [d3Format, xTimeIsISO, xTimeUtc]
   );
+
+  const isFanBands = Array.isArray(bands) && bands.length > 0;
+  const surplusConfig: AreaSurplusDeficitConfig | undefined =
+    !isFanBands &&
+    (surplusDeficit === true ||
+      (typeof surplusDeficit === 'object' && surplusDeficit !== null))
+      ? surplusDeficit === true
+        ? {}
+        : surplusDeficit
+      : undefined;
+  const surplusOn = surplusConfig !== undefined;
 
   const { onMouseOver, onMouseLeave } = useTooltip({
     id,
@@ -303,9 +361,40 @@ const AreaChart = <TData = any,>({
         `${xValue}`,
         ...y.map((column) => [column.key, d[column.key]] as const),
         ...bandRows,
+        ...surplusTooltipRows(d),
       ]);
     },
   });
+
+  // Extra default-tooltip rows in surplus/deficit mode (spec §5).
+  const surplusTooltipRows = (
+    d: TData
+  ): Array<readonly [string, unknown] | false> => {
+    if (!surplusOn || d == null) return [];
+    const reference = resolveSurplusBaseline(surplusConfig.baseline, String(id));
+    const row = d as Record<string, unknown>;
+    if (reference.kind === 'number') {
+      // Baseline 0: the difference equals the series value, so nothing is added.
+      if (reference.value === 0) return [];
+      const v = y.length === 1 ? row[y[0].key] : undefined;
+      return [
+        ['baseline', reference.value],
+        y.length === 1 && isFiniteNumber(v) && ['difference', v - reference.value],
+      ];
+    }
+    const compared = y.filter((column) => column.key !== reference.key);
+    const refValue = row[reference.key];
+    const v = compared.length === 1 ? row[compared[0].key] : undefined;
+    return [
+      !y.some((column) => column.key === reference.key) && [
+        reference.key,
+        refValue,
+      ],
+      compared.length === 1 &&
+        isFiniteNumber(v) &&
+        isFiniteNumber(refValue) && ['difference', v - refValue],
+    ];
+  };
 
   // The D3 listeners call the latest handlers through this ref, so the
   // handlers (new each render) don't need to be refreshChart deps. Declared
@@ -429,9 +518,32 @@ const AreaChart = <TData = any,>({
     });
 
     const isFan = Array.isArray(bands) && bands.length > 0;
-    const presentRows = isFan
-      ? Array.from(mapPresent((d) => d)).filter(isValidX)
-      : [];
+    const surplusRequested =
+      surplusDeficit === true ||
+      (typeof surplusDeficit === 'object' && surplusDeficit !== null);
+    const warn = (suffix: string, message: string) =>
+      warnOnceInDev(
+        `AreaChart#${id}:surplus-${suffix}`,
+        `[headless-charts] AreaChart#${id}: ${message}`
+      );
+    if (surplusRequested && isFan) {
+      warn(
+        'bands',
+        'bands and surplusDeficit cannot be combined; drawing the fan chart and ignoring surplusDeficit.'
+      );
+    }
+    // `bands` wins over `surplusDeficit`, as it wins over `stacking`.
+    const isSurplus = surplusRequested && !isFan;
+    if (isSurplus && stackingPassed) {
+      warn(
+        'stacking',
+        'surplusDeficit ignores stacking; series are drawn at their raw values.'
+      );
+    }
+    const presentRows =
+      isFan || isSurplus
+        ? Array.from(mapPresent((d) => d)).filter(isValidX)
+        : [];
     const { duration, delay } = resolveDrawing(drawing);
 
     const xValue = (d: TData) =>
@@ -480,6 +592,83 @@ const AreaChart = <TData = any,>({
     let yDomain: [number, number];
     let dataStacked: ReturnType<ReturnType<typeof stack>> | undefined;
 
+    // Surplus/deficit geometry, in data space; projected on each redraw.
+    type SurplusSeries = { key: string; className?: string };
+    const surplus = (() => {
+      if (!isSurplus) return undefined;
+      const config = surplusDeficit === true ? {} : surplusDeficit;
+      const reference = resolveSurplusBaseline(config.baseline, String(id));
+      const refKey = reference.kind === 'series' ? reference.key : undefined;
+      const value = (d: TData, key: string) =>
+        finiteValue((d as Record<string, unknown>)[key]);
+      // Present slots in data order, including rows with invalid x (segment breaks).
+      const rows = Array.from(mapPresent((d) => d));
+      const compared: SurplusSeries[] = y.filter((c) => c.key !== refKey);
+      const refEntry = refKey === undefined ? undefined : y.find((c) => c.key === refKey);
+      const lines: SurplusSeries[] =
+        refKey !== undefined && refEntry === undefined
+          ? [...y, { key: refKey }]
+          : [...y];
+
+      if (refKey !== undefined) {
+        if (y.length > 0 && compared.length === 0) {
+          warn(
+            `only-reference:${refKey}`,
+            `surplusDeficit baseline series "${refKey}" is the only series in y; there is nothing to compare it with.`
+          );
+        } else if (
+          compared.length > 0 &&
+          !presentRows.some((d) => value(d, refKey) !== undefined)
+        ) {
+          warn(
+            `no-reference:${refKey}`,
+            `surplusDeficit baseline series "${refKey}" has no finite values; nothing is filled.`
+          );
+        }
+      }
+
+      const refAt = (d: TData): number | undefined =>
+        reference.kind === 'number' ? reference.value : value(d, reference.key);
+      const lineValid = (key: string) => (d: TData) =>
+        isValidX(d) && value(d, key) !== undefined;
+
+      const fills = compared.map((column) => {
+        const segments = splitSegments(
+          rows,
+          (d) => lineValid(column.key)(d) && refAt(d) !== undefined,
+          xValue
+        );
+        const positive: SurplusPoint[][] = [];
+        const negative: SurplusPoint[][] = [];
+        for (const segment of segments) {
+          const runs = splitSignRuns(
+            segment.map((d) => ({
+              x: xValue(d),
+              v: value(d, column.key) as number,
+              r: refAt(d) as number,
+            }))
+          );
+          positive.push(...runs.positive);
+          negative.push(...runs.negative);
+        }
+        return { key: column.key, positive, negative };
+      });
+
+      const seriesLines = lines.map((column) => ({
+        key: column.key,
+        className: column.className,
+        segments: splitSegments(rows, lineValid(column.key), xValue).map(
+          (segment) =>
+            segment.map((d) => ({
+              x: xValue(d),
+              v: value(d, column.key) as number,
+            }))
+        ),
+      }));
+
+      return { config, reference, fills, seriesLines };
+    })();
+
     if (isFan) {
       const yStartPin = pinnedStart(y.map((column) => column.start));
       const yEndPin = pinnedEnd(y.map((column) => column.end));
@@ -525,6 +714,40 @@ const AreaChart = <TData = any,>({
 
         dataMin = mins.length ? (min(mins) ?? 0) : 0;
         dataMax = maxes.length ? (max(maxes) ?? 0) : 0;
+      }
+
+      yDomain = niceDomain(
+        bothPinned ? yStartPin : dataMin,
+        bothPinned ? yEndPin : dataMax,
+        { start: yStartPin, end: yEndPin }
+      );
+    } else if (surplus) {
+      const yStartPin = pinnedStart(y.map((column) => column.start));
+      const yEndPin = pinnedEnd(y.map((column) => column.end));
+      const bothPinned = yStartPin !== undefined && yEndPin !== undefined;
+
+      let dataMin = 0;
+      let dataMax = 0;
+      if (!bothPinned) {
+        const values: number[] = [];
+        const keys = y.map((column) => column.key);
+        if (
+          surplus.reference.kind === 'series' &&
+          !keys.includes(surplus.reference.key)
+        ) {
+          keys.push(surplus.reference.key);
+        }
+        for (const d of presentRows) {
+          for (const key of keys) {
+            const v = finiteValue((d as Record<string, unknown>)[key]);
+            if (v !== undefined) values.push(v);
+          }
+        }
+        if (surplus.reference.kind === 'number') {
+          values.push(surplus.reference.value);
+        }
+        dataMin = min(values) ?? 0;
+        dataMax = max(values) ?? 0;
       }
 
       yDomain = niceDomain(
@@ -680,6 +903,111 @@ const AreaChart = <TData = any,>({
           }
         })
         .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());
+    } else if (surplus) {
+      const sdG = g.append('g').attr('class', 'surplus-deficit');
+      const fillsG = sdG.append('g').attr('class', 'fills');
+      const seriesG = sdG.append('g').attr('class', 'series');
+      const { config, reference } = surplus;
+      const px = (xv: number) =>
+        x.scalingFunction === 'time' ? xFn(new Date(xv)) : xFn(xv);
+      const py = (v: number) => yFn(v);
+      const clip = `url(#${clipId})`;
+
+      const fillGroups = fillsG
+        .selectAll<SVGGElement, (typeof surplus.fills)[number]>('g.fill')
+        .data(surplus.fills)
+        .join('g')
+        .attr('class', 'fill')
+        .attr('data-series', (f) => f.key);
+
+      redraw = () => {
+        for (const [sign, runsKey, base, colour] of [
+          [
+            'surplus',
+            'positive',
+            'surplus fill-current stroke-none [fill-opacity:50%]',
+            config.positiveClassName ?? 'text-green-600',
+          ],
+          [
+            'deficit',
+            'negative',
+            'deficit fill-current stroke-none [fill-opacity:50%]',
+            config.negativeClassName ?? 'text-red-600',
+          ],
+        ] as const) {
+          fillGroups
+            .selectAll<SVGPathElement, unknown>(`path.${sign}`)
+            .data((f) => (f[runsKey].length > 0 ? [f] : []))
+            .join('path')
+            .attr('class', twMerge(base, colour))
+            .attr('d', (f) => signRunPaths(f[runsKey], px, py))
+            .attr('clip-path', clip);
+        }
+
+        if (reference.kind === 'number' && config.showBaseline !== false) {
+          const [xLeft, xRight] = xFn.range();
+          sdG
+            .selectAll<SVGLineElement, number>('line.baseline')
+            .data([reference.value])
+            .join('line')
+            .attr(
+              'class',
+              twMerge(
+                'baseline stroke-current fill-none',
+                config.baselineClassName ?? 'text-gray-500'
+              )
+            )
+            .attr('stroke-dasharray', '4 3')
+            .attr('stroke-width', 1)
+            .attr('x1', xLeft)
+            .attr('x2', xRight)
+            .attr('y1', yFn(reference.value))
+            .attr('y2', yFn(reference.value))
+            .attr('clip-path', clip);
+        }
+        // Keep DOM order: fills, baseline, series lines.
+        sdG.node()?.appendChild(seriesG.node()!);
+
+        seriesG
+          .selectAll<SVGPathElement, (typeof surplus.seriesLines)[number]>('path')
+          .data(surplus.seriesLines)
+          .join('path')
+          .attr('class', (sline) =>
+            twMerge('series-line stroke-current fill-none', sline.className)
+          )
+          .attr('data-series', (sline) => sline.key)
+          .attr('d', (sline) =>
+            segmentLinePath(
+              sline.segments,
+              (p) => px(p.x),
+              (p) => py(p.v)
+            ) || null
+          )
+          .attr('clip-path', clip);
+      };
+      redraw();
+
+      g.append('rect')
+        .attr('class', 'surplus-deficit-hover')
+        .attr('x', margin?.left ?? 0)
+        .attr('y', margin?.top ?? 0)
+        .attr(
+          'width',
+          Math.max(0, width - (margin?.left ?? 0) - (margin?.right ?? 0))
+        )
+        .attr(
+          'height',
+          Math.max(0, height - (margin?.top ?? 0) - (margin?.bottom ?? 0))
+        )
+        .attr('fill', 'transparent')
+        .attr('pointer-events', 'all')
+        .on('mousemove', (event: MouseEvent) => {
+          const closest = closestDatum(presentRows, event);
+          if (closest !== undefined) {
+            tooltipHandlers.current.onMouseOver(event, closest);
+          }
+        })
+        .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());
     } else {
       const areaFn = area()
         .x((d: any) =>
@@ -752,7 +1080,7 @@ const AreaChart = <TData = any,>({
       }
       svg.call(zoomFunc);
     }
-  }, [width, height, id, data, x, y, stacking, bands, drawing, padding, margin, zooming, parseDate]);
+  }, [width, height, id, data, x, y, stacking, bands, surplusDeficit, drawing, padding, margin, zooming, parseDate, stackingPassed]);
 
   useEffect(() => {
     if (!measured) return;

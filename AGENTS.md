@@ -84,6 +84,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | Step chart, step line chart, staircase chart | [`LineChart`](#linechart) | Set `curve: "step"` on each series. |
 | Streamgraph, stream graph, theme river, stream chart | [`AreaChart`](#areachart) | Set `stacking={{ type: "streamgraph" }}`. Bands are ordered inside-out and offset by wiggle. |
 | SunburstChart, sunburst, sunburst chart, sunburst diagram, radial treemap, multi-level pie chart | [`SunburstChart`](#sunburstchart) | Base component, no extra configuration |
+| Surplus/deficit filled line, surplus deficit chart, surplus/deficit, surplus deficit, positive negative area, positive negative area chart, difference chart | [`AreaChart`](#areachart) | Set `surplusDeficit` (baseline 0), `surplusDeficit={{ baseline: 50 }}` for a fixed baseline, or `surplusDeficit={{ baseline: { key: "plan" } }}` to compare with another series. Stacking is turned off and series are drawn at their raw values. |
 | Time-scaled area chart, time series area chart | [`AreaChart`](#areachart) | Set `x.scalingFunction: "time"` with `x.time.format`, or `x.time.isISO` for ISO strings. ISO dates are read, placed and labelled in UTC by default, so calendar days (`2025-01-31`) land on the right day in every time zone; set `x.time.utc: false` for the viewer's local time, or `x.time.utc: true` to read `x.time.format` strings in UTC. |
 | Time-scaled box plot, time series box plot, time-scaled box plot (vertical) | [`BoxPlot`](#boxplot) | Vertical only. Set `x.scalingFunction: "time"` with `x.time.format`, or `x.time.isISO` for ISO strings. Box width comes from the median gap between dates (one slot per step); `x.time.barWidth` (positive pixels) overrides it but is capped at one slot, so it can narrow boxes but never widen them past their slot. ISO dates are read, placed and labelled in UTC by default, so calendar days (`2025-01-31`) land on the right day in every time zone; set `x.time.utc: false` for the viewer's local time, or `x.time.utc: true` to read `x.time.format` strings in UTC. Pinned `x.start`/`x.end` (epoch ms) get no edge padding, so a box dated exactly on a pinned end is centred on the plot edge and overhangs it by half a box; to keep edge marks inside, pin half a step outside the data (e.g. `start: Date.UTC(2025, 0, 1) - 12 * 3600_000` for daily data starting 1 Jan 2025). With `orientation="horizontal"`, `y.scalingFunction: "time"` is ignored with a dev warning. |
 | Time-scaled column chart, time series column chart, time-scaled bar chart | [`BarChart`](#barchart) | Vertical only. Set `x.scalingFunction: "time"` with `x.time.format`, or `x.time.isISO` for ISO strings. Bar width comes from the median gap between dates (one slot per step); `x.time.barWidth` (positive pixels) overrides it but is capped at one slot, so it can narrow bars but never widen them past their slot. ISO dates are read, placed and labelled in UTC by default, so calendar days (`2025-01-31`) land on the right day in every time zone; set `x.time.utc: false` for the viewer's local time, or `x.time.utc: true` to read `x.time.format` strings in UTC. Pinned `x.start`/`x.end` (epoch ms) get no edge padding, so a bar dated exactly on a pinned end is centred on the plot edge and overhangs it by half a bar; to keep edge marks inside, pin half a step outside the data (e.g. `start: Date.UTC(2025, 0, 1) - 12 * 3600_000` for daily data starting 1 Jan 2025). |
@@ -406,6 +407,36 @@ An area chart that shows a central forecast or median line with nested uncertain
     { low: 'p05', high: 'p95', className: 'text-blue-200', label: '90%' },
     { low: 'p25', high: 'p75', className: 'text-blue-400', label: '50%' },
   ]}
+/>
+```
+
+#### Surplus/deficit filled line (AreaChart)
+
+An area chart that fills between a series and a baseline, or between two series, in one colour where the series is above and another where it is below.
+
+**Also called:** surplus deficit chart, surplus/deficit, surplus deficit, positive negative area, positive negative area chart, difference chart
+
+**Configuration:** Set `surplusDeficit` (baseline 0), `surplusDeficit={{ baseline: 50 }}` for a fixed baseline, or `surplusDeficit={{ baseline: { key: "plan" } }}` to compare with another series. Stacking is turned off and series are drawn at their raw values.
+
+**Use when**
+
+- Whether a measure is above or below zero, a target or another series is the message, e.g. profit and loss, or actual against plan
+- The size and timing of surpluses and deficits over a continuous axis both matter
+
+**Do not use when**
+
+- Several series with gains and losses should be stacked around zero — use `stacking.type: "diverging"`
+- The values are separate periods rather than a continuous trend — use BarChart with `classNameNegative`
+- Several series each need their own surplus/deficit fill — overlapping fills are hard to read; use one chart per series
+
+```tsx
+<AreaChart
+  id="actual-vs-plan"
+  className="w-full h-64"
+  data={data}
+  x={{ key: 'month' }}
+  y={[{ key: 'actual', className: 'text-blue-800' }]}
+  surplusDeficit={{ baseline: { key: 'plan' } }}
 />
 ```
 

@@ -172,6 +172,38 @@ const meta: ChartMeta = {
     },
     {
       kind: 'chart-type',
+      name: 'Surplus/deficit filled line',
+      aliases: [
+        'surplus deficit chart',
+        'surplus/deficit',
+        'surplus deficit',
+        'positive negative area',
+        'positive negative area chart',
+        'difference chart',
+      ],
+      summary:
+        'An area chart that fills between a series and a baseline, or between two series, in one colour where the series is above and another where it is below.',
+      how: 'Set `surplusDeficit` (baseline 0), `surplusDeficit={{ baseline: 50 }}` for a fixed baseline, or `surplusDeficit={{ baseline: { key: "plan" } }}` to compare with another series. Stacking is turned off and series are drawn at their raw values.',
+      useWhen: [
+        'Whether a measure is above or below zero, a target or another series is the message, e.g. profit and loss, or actual against plan',
+        'The size and timing of surpluses and deficits over a continuous axis both matter',
+      ],
+      avoidWhen: [
+        'Several series with gains and losses should be stacked around zero — use `stacking.type: "diverging"`',
+        'The values are separate periods rather than a continuous trend — use BarChart with `classNameNegative`',
+        'Several series each need their own surplus/deficit fill — overlapping fills are hard to read; use one chart per series',
+      ],
+      example: `<AreaChart
+  id="actual-vs-plan"
+  className="w-full h-64"
+  data={data}
+  x={{ key: 'month' }}
+  y={[{ key: 'actual', className: 'text-blue-800' }]}
+  surplusDeficit={{ baseline: { key: 'plan' } }}
+/>`,
+    },
+    {
+      kind: 'chart-type',
       name: 'Time-scaled area chart',
       aliases: ['time series area chart'],
       summary: 'An area chart whose x axis parses real dates rather than treating the key as a plain number.',

@@ -143,13 +143,11 @@ export const segmentLinePath = <P>(
     )
     .join('');
 
-type Signed = SurplusPoint & { d: number };
-
 /**
  * Splits one fill segment into positive (surplus) and negative (deficit)
  * polygons, as runs of points along the series/reference pair.
  *
- * Between consecutive points whose `d = v − r` changes sign, the crossing
+ * Between consecutive points whose sign (`v` vs `r`) changes, the crossing
  * `t = d_i / (d_i − d_{i+1})` is inserted, on the reference. After that every
  * piece has one sign: + (both ends ≥ 0), − (both ends ≤ 0) or 0 (both ends
  * on the reference: no fill). Consecutive pieces of the same sign form one
@@ -163,20 +161,32 @@ export const splitSignRuns = (
   const negative: SurplusPoint[][] = [];
   if (points.length < 2) return { positive, negative };
 
-  const pts: Signed[] = points.map((p) => ({ ...p, d: p.v - p.r }));
-  const augmented: Signed[] = [pts[0]];
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    if ((a.d > 0 && b.d < 0) || (a.d < 0 && b.d > 0)) {
-      const t = a.d / (a.d - b.d);
-      const r = a.r + t * (b.r - a.r);
-      augmented.push({ x: a.x + t * (b.x - a.x), v: r, r, d: 0 });
+  // Signs compare `v` with `r` directly: `v − r` can overflow to ±Infinity
+  // for extreme finite values (±MAX_VALUE) or underflow for tiny ones (±1e-200).
+  const above = (p: SurplusPoint) => p.v > p.r;
+  const below = (p: SurplusPoint) => p.v < p.r;
+
+  const augmented: SurplusPoint[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if ((above(a) && below(b)) || (below(a) && above(b))) {
+      // Scale by the largest magnitude so no intermediate overflows:
+      // |da|, |db| <= 2. Same ratio as t = d_i / (d_i − d_{i+1}).
+      const scale =
+        Math.max(Math.abs(a.v), Math.abs(a.r), Math.abs(b.v), Math.abs(b.r)) ||
+        1;
+      const da = a.v / scale - a.r / scale;
+      const db = b.v / scale - b.r / scale;
+      const t = da / (da - db);
+      // Reference value at the crossing (the series meets it there).
+      const rc = (a.r / scale + t * (b.r / scale - a.r / scale)) * scale;
+      augmented.push({ x: a.x + t * (b.x - a.x), v: rc, r: rc });
     }
     augmented.push(b);
   }
 
-  let run: Signed[] = [];
+  let run: SurplusPoint[] = [];
   let runSign = 0;
   const flush = () => {
     if (run.length >= 2 && runSign !== 0) {
@@ -189,11 +199,11 @@ export const splitSignRuns = (
     const a = augmented[i - 1];
     const b = augmented[i];
     const sign =
-      a.d === 0 && b.d === 0
+      a.v === a.r && b.v === b.r
         ? 0
-        : a.d >= 0 && b.d >= 0
+        : !below(a) && !below(b)
           ? 1
-          : a.d <= 0 && b.d <= 0
+          : !above(a) && !above(b)
             ? -1
             : 0;
     if (sign === 0 || sign !== runSign) flush();

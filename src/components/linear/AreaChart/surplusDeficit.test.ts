@@ -8,6 +8,7 @@ import {
   signRunPaths,
   splitSegments,
   splitSignRuns,
+  type SurplusPoint,
 } from './surplusDeficit';
 
 const pt = (x: number, v: number, r = 0) => ({ x, v, r });
@@ -67,6 +68,84 @@ describe('splitSignRuns', () => {
   it('draws nothing for a segment on the reference or a lone point', () => {
     expect(splitSignRuns([pt(0, 0), pt(1, 0)])).toEqual({ positive: [], negative: [] });
     expect(splitSignRuns([pt(0, 5)])).toEqual({ positive: [], negative: [] });
+  });
+
+  describe('extreme finite values', () => {
+    const MAX = Number.MAX_VALUE;
+    const allFinite = (runs: { positive: SurplusPoint[][]; negative: SurplusPoint[][] }) =>
+      [...runs.positive, ...runs.negative]
+        .flat()
+        .every((p) => Number.isFinite(p.x) && Number.isFinite(p.v) && Number.isFinite(p.r));
+    const pathsFinite = (runs: { positive: SurplusPoint[][]; negative: SurplusPoint[][] }) => {
+      const d =
+        signRunPaths(runs.positive, (x) => x, (v) => v) +
+        signRunPaths(runs.negative, (x) => x, (v) => v);
+      return !d.includes('NaN') && !d.includes('Infinity');
+    };
+
+    it.each([MAX, 1e308])(
+      'splits two series crossing between ±%d at the midpoint without NaN',
+      (m) => {
+        const runs = splitSignRuns([
+          { x: 0, v: m, r: -m },
+          { x: 1, v: -m, r: m },
+        ]);
+        expect(runs.positive).toHaveLength(1);
+        expect(runs.negative).toHaveLength(1);
+        expect(runs.positive[0][1].x).toBeCloseTo(0.5, 12);
+        expect(runs.positive[0][1].r).toBe(0);
+        expect(allFinite(runs)).toBe(true);
+        expect(pathsFinite(runs)).toBe(true);
+      }
+    );
+
+    it('keeps the crossing finite when the reference swings from -MAX to +MAX', () => {
+      const runs = splitSignRuns([
+        { x: 0, v: 0, r: -MAX },
+        { x: 1, v: -1, r: MAX },
+      ]);
+      // d: +MAX → -MAX − 1, crossing at the midpoint, reference 0.
+      expect(runs.positive).toHaveLength(1);
+      expect(runs.negative).toHaveLength(1);
+      const cross = runs.positive[0][1];
+      expect(cross.x).toBeCloseTo(0.5, 12);
+      expect(cross.r).toBe(0);
+      expect(allFinite(runs)).toBe(true);
+      expect(pathsFinite(runs)).toBe(true);
+    });
+
+    it.each([MAX, 1e308])(
+      'crosses baseline 0 from +%d to -%d at the midpoint, not at x = 0',
+      (m) => {
+        const runs = splitSignRuns([
+          { x: 0, v: m, r: 0 },
+          { x: 1, v: -m, r: 0 },
+        ]);
+        expect(runs.positive).toHaveLength(1);
+        expect(runs.negative).toHaveLength(1);
+        expect(runs.positive[0][1].x).toBeCloseTo(0.5, 12);
+        expect(runs.negative[0][0].x).toBeCloseTo(0.5, 12);
+        expect(pathsFinite(runs)).toBe(true);
+      }
+    );
+
+    it('splits tiny ±1e-200 values instead of losing them to underflow', () => {
+      const runs = splitSignRuns([
+        { x: 0, v: 1e-200, r: 0 },
+        { x: 1, v: -1e-200, r: 0 },
+      ]);
+      expect(runs.positive).toHaveLength(1);
+      expect(runs.negative).toHaveLength(1);
+      expect(runs.positive[0][1].x).toBeCloseTo(0.5, 12);
+
+      const between = splitSignRuns([
+        { x: 0, v: 1e-200, r: -1e-200 },
+        { x: 1, v: -1e-200, r: 1e-200 },
+      ]);
+      expect(between.positive).toHaveLength(1);
+      expect(between.negative).toHaveLength(1);
+      expect(between.positive[0][1].x).toBeCloseTo(0.5, 12);
+    });
   });
 
   it('handles several crossings', () => {

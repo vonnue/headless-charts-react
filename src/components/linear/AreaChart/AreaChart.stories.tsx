@@ -231,6 +231,121 @@ export const FanChart = meta.story({
   },
 });
 
+const profitData = [
+  { month: 1, profit: -4 },
+  { month: 2, profit: 3 },
+  { month: 3, profit: 6 },
+  { month: 4, profit: 2 },
+  { month: 5, profit: -3 },
+  { month: 6, profit: -7 },
+  { month: 7, profit: -2 },
+  { month: 8, profit: 5 },
+  { month: 9, profit: 8 },
+];
+
+/**
+ * Surplus/deficit: the area between `profit` and 0 is green where it is
+ * above and red where it is below. The fill changes colour exactly where
+ * the line crosses 0, including between two months.
+ */
+export const SurplusDeficit = meta.story({
+  args: {
+    id: 'area-chart-surplus-deficit',
+    className: 'w-full h-80',
+    data: profitData,
+    x: {
+      key: 'month',
+    },
+    y: [
+      {
+        key: 'profit',
+        className: 'text-gray-900',
+      },
+    ],
+    surplusDeficit: true,
+    tooltip: {},
+  },
+});
+
+const satisfactionData = [
+  { month: 1, score: 62 },
+  { month: 2, score: 71 },
+  { month: 3, score: 78 },
+  { month: 4, score: 74 },
+  { month: 5, score: 66 },
+  { month: 6, score: 69 },
+  { month: 7, score: 81 },
+  { month: 8, score: 84 },
+];
+
+/**
+ * Surplus/deficit against a target of 75, drawn as a dashed baseline.
+ * The colours are the colourblind-safe blue/orange pair instead of the
+ * default green/red, which is hard to tell apart with red–green colour
+ * vision deficiency.
+ */
+export const SurplusDeficitBaseline = meta.story({
+  args: {
+    id: 'area-chart-surplus-deficit-baseline',
+    className: 'w-full h-80',
+    data: satisfactionData,
+    x: {
+      key: 'month',
+    },
+    y: [
+      {
+        key: 'score',
+        className: 'text-gray-900',
+      },
+    ],
+    surplusDeficit: {
+      baseline: 75,
+      positiveClassName: 'text-blue-600',
+      negativeClassName: 'text-orange-600',
+    },
+    tooltip: {},
+  },
+});
+
+const planData = [
+  { month: 1, actual: 18, plan: 20 },
+  { month: 2, actual: 24, plan: 22 },
+  { month: 3, actual: 27, plan: 25 },
+  { month: 4, actual: 23, plan: 27 },
+  { month: 5, actual: 26, plan: 29 },
+  { month: 6, actual: 33, plan: 31 },
+  { month: 7, actual: 36, plan: 34 },
+];
+
+/**
+ * Surplus/deficit between two series: `actual` is filled against `plan`,
+ * green where actual is ahead of plan and red where it is behind.
+ */
+export const SurplusDeficitBetweenSeries = meta.story({
+  args: {
+    id: 'area-chart-surplus-deficit-series',
+    className: 'w-full h-80',
+    data: planData,
+    x: {
+      key: 'month',
+    },
+    y: [
+      {
+        key: 'actual',
+        className: 'text-blue-800',
+      },
+      {
+        key: 'plan',
+        className: 'text-gray-500',
+      },
+    ],
+    surplusDeficit: {
+      baseline: { key: 'plan' },
+    },
+    tooltip: {},
+  },
+});
+
 /**
  * Charts follow the size of their container, not only `style.width`/`style.height`.
  * Drag the bottom-right corner of the box to resize it: the chart is sized with

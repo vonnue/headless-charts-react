@@ -7,6 +7,8 @@ export { default as AreaChart } from '@/components/linear/AreaChart';
 export type {
   AreaBandConfig,
   AreaChartProps,
+  AreaSurplusDeficitBaseline,
+  AreaSurplusDeficitConfig,
 } from '@/components/linear/AreaChart';
 export { default as LineChart } from '@/components/linear/LineChart';
 export type { LineChartProps, LineMarksProps, LineMarksSeries } from '@/components/linear/LineChart';

@@ -1,4 +1,4 @@
-import { bin as d3bin, extent, quantile, sum } from 'd3-array';
+import { bin as d3bin, extent, quantile, sum, tickIncrement } from 'd3-array';
 import { AxisConfig } from '@/types';
 import deepValue from './deepValue';
 
@@ -51,18 +51,42 @@ export function binAxis(
   }
 
   const [domainMin, domainMax] = extent(finiteValues) as [number, number];
-  generator.domain([domainMin, domainMax]);
+  // With a numeric count, d3 derives tick steps from max - min. When the
+  // span overflows (e.g. -MAX_VALUE..MAX_VALUE), or the rounded step
+  // itself overflows (e.g. count 1 over 0..MAX_VALUE), the step is
+  // Infinity and interior edges become NaN, dropping every value. Bin the
+  // values scaled into [-1, 1] instead and scale the edges back. Explicit
+  // thresholds and the default count never hit this, and neither does any
+  // input whose ticks are finite, so those keep identical results.
+  const { count } = binConfig;
+  const scale =
+    !binConfig.thresholds &&
+    count !== undefined &&
+    domainMin !== domainMax &&
+    (!Number.isFinite(domainMax - domainMin) ||
+      tickIncrement(domainMin, domainMax, count) === Infinity)
+      ? Math.max(Math.abs(domainMin), Math.abs(domainMax))
+      : 1;
+  generator.domain([domainMin / scale, domainMax / scale]);
 
-  const bins = generator(finiteValues);
+  const bins = generator(
+    scale === 1 ? finiteValues : finiteValues.map((v) => v / scale),
+  );
 
   const labelFn = binConfig.labelFormat ?? defaultLabelFormat;
 
   // Map each original value to its bin label
-  const binEdges = bins.map((b) => ({
-    x0: b.x0!,
-    x1: b.x1!,
-    label: labelFn(b.x0!, b.x1!),
-  }));
+  const binEdges = bins.map((b, i) => {
+    // Keep d3's outer edges, but never inside the data extent, so
+    // rounding in the round trip cannot leave an extreme value unbinned.
+    const x0 =
+      i === 0 && scale !== 1 ? Math.min(b.x0! * scale, domainMin) : b.x0! * scale;
+    const x1 =
+      i === bins.length - 1 && scale !== 1
+        ? Math.max(b.x1! * scale, domainMax)
+        : b.x1! * scale;
+    return { x0, x1, label: labelFn(x0, x1) };
+  });
 
   const labels = binEdges.map((e) => e.label);
 

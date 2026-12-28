@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { binData, bin1D, binDataStats } from './binData';
+import type { AxisConfig } from '@/types';
 
 describe('binData', () => {
   const data = [
@@ -398,5 +399,69 @@ describe('binDataStats', () => {
     expect(totalCount).toBe(2);
     expect(result.map((r) => r.count)).toEqual([1, 1]);
     expect(result.some((r) => r.max === 999 || r.min === 999)).toBe(false);
+  });
+});
+
+describe('extreme finite values (±Number.MAX_VALUE)', () => {
+  const M = Number.MAX_VALUE;
+  const datasets: [string, number[]][] = [
+    ['[-MAX, MAX]', [-M, M]],
+    ['[-1e308, 1e308]', [-1e308, 1e308]],
+    ['[MAX, MAX]', [M, M]],
+    ['[-MAX, 0, MAX]', [-M, 0, M]],
+    ['[0, MAX]', [0, M]],
+    ['[-MAX, 0]', [-M, 0]],
+  ];
+  const binConfigs: [string, AxisConfig['bin']][] = [
+    ['default thresholds', {} as AxisConfig['bin']],
+    ['count 1', { count: 1 }],
+    ['count 4', { count: 4 }],
+    ['count 10', { count: 10 }],
+    ['thresholds [0]', { thresholds: [0] } as AxisConfig['bin']],
+    [
+      'thresholds [-MAX/2, MAX/2]',
+      { thresholds: [-M / 2, M / 2] } as AxisConfig['bin'],
+    ],
+  ];
+  const edgesAreFinite = (label: string) =>
+    label.split('–').every((edge) => Number.isFinite(Number(edge)));
+
+  for (const [dataName, values] of datasets) {
+    for (const [binName, bin] of binConfigs) {
+      it(`bins every value of ${dataName} into finite bins with ${binName}`, () => {
+        const rows = values.map((v) => ({ v, w: 1 }));
+
+        const hist = bin1D(rows, { key: 'v', bin });
+        expect(hist.length).toBeGreaterThan(0);
+        hist.forEach((b) => expect(edgesAreFinite(b.label)).toBe(true));
+        expect(hist.reduce((sum, b) => sum + b.count, 0)).toBe(values.length);
+
+        const stats = binDataStats(rows, { key: 'v', bin }, 'w');
+        stats.forEach((b) => expect(edgesAreFinite(b.label)).toBe(true));
+        expect(stats.reduce((sum, b) => sum + b.count, 0)).toBe(values.length);
+
+        const grid = binData(
+          rows.map((r) => ({ ...r, g: 'a' })),
+          { key: 'v', bin },
+          { key: 'g' },
+        );
+        grid.xValues.forEach((label) =>
+          expect(edgesAreFinite(label)).toBe(true),
+        );
+        expect(grid.binnedData.reduce((sum, r) => sum + r.count, 0)).toBe(
+          values.length,
+        );
+      });
+    }
+  }
+
+  it('still excludes non-finite values mixed with ±MAX_VALUE', () => {
+    const result = bin1D(
+      [{ v: -M }, { v: M }, { v: Infinity }, { v: -Infinity }, { v: NaN }],
+      { key: 'v', bin: { count: 4 } },
+    );
+
+    result.forEach((b) => expect(edgesAreFinite(b.label)).toBe(true));
+    expect(result.reduce((sum, b) => sum + b.count, 0)).toBe(2);
   });
 });

@@ -28,7 +28,7 @@ import type {
   TooltipConfig,
 } from '@/types';
 import { bin1D, chartClassName } from '@/utils';
-import { clampToDomain, isFiniteNumber, pinnedEnd, pinnedStart } from '@/utils/domain';
+import { clampToDomain, isFiniteNumber, presentRows, pinnedEnd, pinnedStart } from '@/utils/domain';
 import { warnOnceInDev } from '@/utils/devEnvironment';
 import {
   orientationMessages,
@@ -354,7 +354,9 @@ const prepare = (p: BarMarksProps, ctx: MeasureContext) => {
     const style = rawSeries[0] ?? binAxis;
     series = [{ key: COUNT_KEY, className: style.className, rx: (style as BarSeriesConfig).rx }];
   } else {
-    data = toDate ? (ctx.data as Row[]).filter((d) => toDate(d[categoryKey]) != null) : (ctx.data as Row[]);
+    // Sparse holes and null / undefined rows are skipped.
+    const rows = presentRows(ctx.data as Row[]);
+    data = toDate ? rows.filter((d) => toDate(d[categoryKey]) != null) : (rows as Row[]);
     series = rawSeries;
   }
   const keys = series.map((column) => column.key);
@@ -816,7 +818,7 @@ export const BarRenderer = <TData,>(
   ]);
 
   const timeAxis = (isTime ? props.x : NO_TIME_AXIS) as AxisConfig<TData>;
-  useTimeAxisWarnings(chartName, id, data, timeAxis);
+  useTimeAxisWarnings(chartName, id, presentRows(data) as TData[], timeAxis);
 
   const binSource = isVertical || categoryBin || !isSeriesArray(props.x) ? category : props.x[0];
   const categoryKey = isBinned

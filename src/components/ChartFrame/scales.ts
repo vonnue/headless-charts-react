@@ -1,7 +1,7 @@
 import { max, min } from 'd3-array';
 import { scaleBand, scaleLinear } from 'd3-scale';
 
-import { isFiniteNumber, pinnedExtent } from '@/utils/domain';
+import { isFiniteNumber, pinnedExtent, presentRows } from '@/utils/domain';
 import { warnOnceInDev } from '@/utils/devEnvironment';
 import { createTimeBarLayout, createTimeScale, makeDateParser } from '@/utils/timeScale';
 import type { ChartScale, FrameOrientation, FrameScale, LayerMeasure, YSide } from './types';
@@ -68,7 +68,7 @@ export const buildScale = (
   const isX = name === 'x';
   const categoryMembers = members.filter((m) => (m.orientation === 'vertical') === isX);
   const valueMembers = members.filter((m) => (m.orientation === 'vertical') !== isX);
-  const rows = categoryMembers.map((m) => (m.measure.rows ?? m.data) as unknown[]);
+  const rows = categoryMembers.map((m) => presentRows((m.measure.rows ?? m.data) as unknown[]) as unknown[]);
   const range: [number, number] =
     'reverse' in config && config.reverse ? [baseRange[1], baseRange[0]] : baseRange;
   const valueAxis = valueMembers.find((m) => m.measure.valueAxis)?.measure.valueAxis;

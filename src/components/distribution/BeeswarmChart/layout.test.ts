@@ -161,4 +161,28 @@ describe('packBeeswarm', () => {
       2 * DEFAULT_RADIUS + DEFAULT_GAP - eps
     );
   });
+
+  // Regression: clamping used to overlap dots that fit in the band when
+  // arranged differently (the greedy centre-first packing spreads wider
+  // than the band, and clamping the outliers collapsed close pairs).
+  it.each([
+    [[12, 13, 20], 5],
+    [[0.8, 2, 6.9], 7.35],
+    [[1.1, 2.8, 4.2, 5.2], 12.735219006768995],
+    [[9, 6, 6, 3], 12.649],
+    [[10.4, 10.1, 9.6, 4.2], 11.147],
+    [[1.3, 3.8, 2.7, 0.4], 12.862],
+    [[12.5, 7.1, 5.7, 9], 10.855],
+    [[7.9, 10.4, 0.3, 3.2], 8.554],
+    [[2.4, 1.5, 3.4, 8.6], 11.814],
+  ])(
+    're-packs %j inside ±%d without overlap when an in-band layout exists',
+    (xs, cap) => {
+      const dodge = packBeeswarm(xs, r, gap, cap);
+      const pts = packed(xs, r, gap, cap);
+      expect(minPairwise(pts)).toBeGreaterThanOrEqual(minDist - eps);
+      expect(Math.max(...dodge.map(Math.abs))).toBeLessThanOrEqual(cap + eps);
+      expect(packBeeswarm(xs, r, gap, cap)).toEqual(dodge);
+    }
+  );
 });

@@ -209,7 +209,7 @@ export interface DrawContext {
   measure?: LayerMeasure;
   drawing: { duration: number; delay: number };
   /** `marks`: layers bind their own mark handlers; otherwise the frame owns the pointer */
-  pointer: PointerMode;
+  pointer: 'marks' | 'nearest' | 'shared';
   tooltip: FrameTooltip;
 }
 

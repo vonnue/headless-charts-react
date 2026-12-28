@@ -14,6 +14,16 @@ export default defineMain({
     options: {},
   },
   docs: {},
+  // The library's vite.config.ts runs vite-plugin-dts, which Storybook's
+  // preview build would otherwise run too. Without `build.lib` it rolls up
+  // the published `dist/index.d.ts` (or fails when `dist/` is absent), so
+  // drop it here; `yarn build` still generates declarations.
+  viteFinal: (config) => {
+    config.plugins = (config.plugins ?? [])
+      .flat(Infinity)
+      .filter((plugin) => (plugin as { name?: string } | null)?.name !== 'vite:dts');
+    return config;
+  },
   typescript: {
     reactDocgen: 'react-docgen-typescript',
   },

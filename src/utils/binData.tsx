@@ -64,7 +64,7 @@ export function binAxis(
     count !== undefined &&
     domainMin !== domainMax &&
     (!Number.isFinite(domainMax - domainMin) ||
-      tickIncrement(domainMin, domainMax, count) === Infinity)
+      Math.abs(tickIncrement(domainMin, domainMax, count)) === Infinity)
       ? Math.max(Math.abs(domainMin), Math.abs(domainMax))
       : 1;
   generator.domain([domainMin / scale, domainMax / scale]);
@@ -88,17 +88,25 @@ export function binAxis(
     return { x0, x1, label: labelFn(x0, x1) };
   });
 
-  const labels = binEdges.map((e) => e.label);
+  // Subnormal-scale ranges can round several scaled edges to the same
+  // value, leaving zero-width bins whose labels repeat; bin1D would then
+  // report the same group once per repeat. Drop those empty bins.
+  const edges =
+    scale === 1 || binEdges.every((e) => e.x0 === e.x1)
+      ? binEdges
+      : binEdges.filter((e) => e.x0 !== e.x1);
+
+  const labels = edges.map((e) => e.label);
 
   const assignments = values.map((v) => {
     // Find the bin this value belongs to. Non-finite values and those
     // that match no edge stay unassigned instead of falling through
     // to the last bin.
     if (!Number.isFinite(v)) return undefined;
-    for (let i = 0; i < binEdges.length; i++) {
-      const { x0, x1, label } = binEdges[i];
+    for (let i = 0; i < edges.length; i++) {
+      const { x0, x1, label } = edges[i];
       // Last bin is inclusive on both ends
-      if (i === binEdges.length - 1) {
+      if (i === edges.length - 1) {
         if (v >= x0 && v <= x1) return label;
       } else {
         if (v >= x0 && v < x1) return label;

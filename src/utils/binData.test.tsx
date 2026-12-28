@@ -465,3 +465,36 @@ describe('extreme finite values (±Number.MAX_VALUE)', () => {
     expect(result.reduce((sum, b) => sum + b.count, 0)).toBe(2);
   });
 });
+
+describe('tiny and subnormal ranges', () => {
+  const datasets: [string, number[]][] = [
+    ['[1e-308, 2e-308]', [1e-308, 2e-308]],
+    ['[1e-320, 2e-320]', [1e-320, 2e-320]],
+    ['[-5e-324, 5e-324]', [-5e-324, 5e-324]],
+    ['[0, 5e-324]', [0, 5e-324]],
+  ];
+
+  for (const [dataName, values] of datasets) {
+    for (const count of [1, 4, 10]) {
+      it(`bins every value of ${dataName} once with count ${count}`, () => {
+        const result = bin1D(
+          values.map((v) => ({ v })),
+          { key: 'v', bin: { count } },
+        );
+
+        expect(result.length).toBeGreaterThan(0);
+        result.forEach((b) => {
+          const [x0, x1] = b.label.split('–').map(Number);
+          expect(Number.isFinite(x0) && Number.isFinite(x1)).toBe(true);
+        });
+        // Repeated labels would make bin1D report one group twice.
+        const labels = result.map((b) => b.label);
+        expect(new Set(labels).size).toBe(labels.length);
+        expect(result.reduce((sum, b) => sum + b.count, 0)).toBe(
+          values.length,
+        );
+      });
+    }
+  }
+});
+

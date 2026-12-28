@@ -18,7 +18,7 @@ import {
   TooltipConfig,
 } from '@/types';
 import { timeFormat, utcFormat } from 'd3-time-format';
-import { isFiniteNumber, niceDomain, pinnedEnd, pinnedStart } from '@/utils/domain';
+import { isFiniteNumber, niceDomain, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { createTimeScale, isUtcTime, makeDateParser } from '@/utils/timeScale';
 import { tooltipRows } from '@/utils/tooltipRows';
@@ -371,39 +371,23 @@ const AreaChart = <TData = any,>({
     const xFn =
       x.scalingFunction === 'time' ? createTimeScale(x) : scaleLinear();
 
-    // Present slots only, matching Array#map: sparse holes are skipped.
-    const mapPresent = function* <T>(fn: (d: TData, i: number) => T): Generator<T> {
-      for (let i = 0; i < data.length; i++) {
-        if (i in data) yield fn(data[i], i);
-      }
-    };
-
-    const setDefaultXDomain = (xFunction: any) => {
-      const startPinned = isFiniteNumber(x.start);
-      const endPinned = isFiniteNumber(x.end);
-      // When both ends are pinned, skip the data walk so x.convert is not called.
-      let dataStart;
-      let dataEnd;
-      if (!startPinned || !endPinned) {
-        [dataStart, dataEnd] =
-          x.scalingFunction === 'time'
-            ? d3Extent(mapPresent((d) => toDateTime(d)))
-            : d3Extent(
-                mapPresent((d) => {
-                  if (!isValidX(d)) return undefined;
-                  return x.convert
-                    ? x.convert(d)
-                    : Number((d as Record<string, unknown>)[x.key]);
-                })
-              );
-      }
-      xFunction.domain([
-        startPinned ? x.start : dataStart,
-        endPinned ? x.end : dataEnd,
-      ]);
-    };
-
-    setDefaultXDomain(xFn);
+    // Shared pinned extent (#148): holes skipped, rows walked only when an
+    // end is unpinned (so x.convert is not called when both ends are pinned).
+    const isTime = x.scalingFunction === 'time';
+    xFn.domain(
+      pinnedExtent(
+        [data],
+        (d: TData) => {
+          if (isTime) return toDateTime(d);
+          if (!isValidX(d)) return undefined;
+          return x.convert
+            ? x.convert(d)
+            : Number((d as Record<string, unknown>)[x.key]);
+        },
+        x.start,
+        x.end
+      ) as [number, number]
+    );
     xFn.range([
       (margin?.left ?? 0) + (padding?.left ?? 0),
       width - (margin?.right ?? 0) - (padding?.right ?? 0),
@@ -430,7 +414,7 @@ const AreaChart = <TData = any,>({
 
     const isFan = Array.isArray(bands) && bands.length > 0;
     const presentRows = isFan
-      ? Array.from(mapPresent((d) => d)).filter(isValidX)
+      ? data.filter(isValidX)
       : [];
     const { duration, delay } = resolveDrawing(drawing);
 

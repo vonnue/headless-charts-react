@@ -377,4 +377,39 @@ describe('pinnedExtent (#148)', () => {
   it('returns undefined ends for no values', () => {
     expect(pinnedExtent([[]], (d: { x: number }) => d.x)).toEqual([undefined, undefined]);
   });
+
+  it('returns Date extents for time accessors and lets a pinned end win', () => {
+    const rows = [{ t: '2020-03-01' }, { t: '2020-01-01' }, { t: '2020-02-01' }];
+    const toDate = (d: { t: string }) => new Date(d.t);
+    expect(pinnedExtent([rows], toDate)).toEqual([
+      new Date('2020-01-01'),
+      new Date('2020-03-01'),
+    ]);
+    const end = new Date('2020-12-31').getTime();
+    expect(pinnedExtent([rows], toDate, undefined, end)).toEqual([
+      new Date('2020-01-01'),
+      end,
+    ]);
+  });
+
+  it('ignores invalid dates in a time extent', () => {
+    const rows = [{ t: 'bad' }, { t: '2020-01-01' }, { t: '2020-02-01' }];
+    expect(pinnedExtent([rows], (d) => new Date(d.t))).toEqual([
+      new Date('2020-01-01'),
+      new Date('2020-02-01'),
+    ]);
+  });
+
+  it('coerces numeric strings and ignores rows the accessor drops', () => {
+    const rows = [{ x: '4' }, { x: '' }, { x: '2' }, { x: 'abc' }];
+    const value = (d: { x: string }) =>
+      d.x.trim() !== '' && Number.isFinite(Number(d.x)) ? Number(d.x) : undefined;
+    expect(pinnedExtent([rows], value)).toEqual([2, 4]);
+  });
+
+  it('walks the rows when only one end is pinned', () => {
+    const value = vi.fn((d: { x: number }) => d.x);
+    expect(pinnedExtent([rows], value, 0)).toEqual([0, 7]);
+    expect(value).toHaveBeenCalledTimes(rows.length);
+  });
 });

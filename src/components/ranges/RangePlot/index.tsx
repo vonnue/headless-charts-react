@@ -1,6 +1,6 @@
 import { max, min } from 'd3-array';
 import { scaleBand, scaleLinear } from 'd3-scale';
-import { select, selectAll } from 'd3-selection';
+import { select } from 'd3-selection';
 import {
   symbol,
   symbolCircle,
@@ -163,9 +163,10 @@ const RangePlot = <TData = any,>({
         height - (margin.bottom ?? 0) - (padding.bottom ?? 0),
       ]);
 
+    const clipId = `${id}-plot-clip`;
     svg
       .append('clipPath')
-      .attr('id', 'clip')
+      .attr('id', clipId)
       .append('rect')
       .attr('x', margin.left ?? 0)
       // @ts-ignore
@@ -177,7 +178,7 @@ const RangePlot = <TData = any,>({
     const dataG = g
       .append('g')
       .attr('class', 'data')
-      .attr('clip-path', 'url(#clip)');
+      .attr('clip-path', `url(#${clipId})`);
 
     const dotRowsG = dataG
       .selectAll('g')
@@ -192,7 +193,7 @@ const RangePlot = <TData = any,>({
 
     dotRowsG
       .append('line')
-      .attr('clip-path', 'url(#clip)')
+      .attr('clip-path', `url(#${clipId})`)
       // @ts-ignore
       .attr('x1', (d) => xFn(d[x.minKey]))
       // @ts-ignore
@@ -247,13 +248,13 @@ const RangePlot = <TData = any,>({
       );
 
     const redraw = () => {
-      selectAll('.dot-plot-line')
+      svg.selectAll('.dot-plot-line')
         // @ts-ignore
         .attr('x1', (d) => xFn(d[x.minKey]))
         // @ts-ignore
         .attr('x2', (d) => xFn(d[x.maxKey]));
 
-      selectAll('.start-dots').attr(
+      svg.selectAll('.start-dots').attr(
         'transform',
         (d) =>
           // @ts-ignore
@@ -262,7 +263,7 @@ const RangePlot = <TData = any,>({
             yFn(d[y.key]) + yFn.bandwidth() / 2
           })`
       );
-      selectAll('.end-dots').attr(
+      svg.selectAll('.end-dots').attr(
         'transform',
         (d) =>
           // @ts-ignore

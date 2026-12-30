@@ -98,6 +98,14 @@ export const collectObservations = <TRow,>(
  * other by a late clamp. Only when a cluster is taller than the band
  * are offsets then clamped, which may allow overlap.
  *
+ * Clamping can still overlap dots that another in-band arrangement would
+ * separate (e.g. valuePx [12, 13, 20] with maxDodge 5). For a cluster
+ * that overlaps after clamping, a bounded fallback re-packs it inside the
+ * band: dots are placed one at a time at the in-band candidate (0, ±cap,
+ * or tangent to an already re-packed dot) farthest from the centre line.
+ * A few sweep orders are tried, and the first overlap-free result is
+ * kept; otherwise the clamped result stays.
+ *
  * Returns one dodge offset per input index (not in sorted order). There is
  * no jitter and no simulation; the same inputs always produce the same
  * offsets.
@@ -179,7 +187,7 @@ export const packBeeswarm = (
       .map((_, k) => k)
       .sort((a, b) => placed[a].x - placed[b].x);
 
-    const fitCluster = (from: number, to: number) => {
+    const fitCluster = (from: number, to: number, retry = true) => {
       let yMin = Infinity;
       let yMax = -Infinity;
       for (let t = from; t < to; t++) {
@@ -200,6 +208,99 @@ export const packBeeswarm = (
         else if (y < -cap) y = -cap;
         dodge[placed[idx[t]].i] = y;
       }
+      if (retry && to - from > 1 && clusterOverlaps(from, to)) {
+        repackCluster(from, to);
+      }
+    };
+
+    const dx2 = (a: number, b: number) =>
+      (placed[idx[a]].x - placed[idx[b]].x) ** 2;
+
+    const clusterOverlaps = (from: number, to: number) => {
+      for (let a = from; a < to; a++) {
+        for (let b = a + 1; b < to && dx2(a, b) < minDist2 - eps; b++) {
+          const dy = dodge[placed[idx[a]].i] - dodge[placed[idx[b]].i];
+          if (minDist2 - eps > dx2(a, b) + dy * dy) return true;
+        }
+      }
+      return false;
+    };
+
+    // In-band greedy re-pack of idx[from, to) in the given order. Each dot
+    // takes the feasible candidate farthest from the centre line.
+    const repackInOrder = (
+      from: number,
+      to: number,
+      order: number[],
+      first: number
+    ): number[] | null => {
+      const ys = new Array<number>(to - from);
+      const done: number[] = [];
+      const fits = (a: number, y: number) => {
+        if (Math.abs(y) > cap + eps) return false;
+        for (const b of done) {
+          const d2 = dx2(a, b);
+          if (d2 < minDist2 && minDist2 - eps > d2 + (y - ys[b - from]) ** 2) {
+            return false;
+          }
+        }
+        return true;
+      };
+      for (const a of order) {
+        let y = first;
+        if (done.length > 0) {
+          const cands = [0, cap, -cap];
+          for (const b of done) {
+            const d2 = dx2(a, b);
+            if (d2 < minDist2) {
+              const dy = Math.sqrt(minDist2 - d2);
+              cands.push(ys[b - from] + dy, ys[b - from] - dy);
+            }
+          }
+          y = NaN;
+          for (const c of cands) {
+            if (
+              fits(a, c) &&
+              (Number.isNaN(y) || Math.abs(c) > Math.abs(y) + eps)
+            ) {
+              y = c;
+            }
+          }
+          if (Number.isNaN(y)) return null;
+        }
+        ys[a - from] = y;
+        done.push(a);
+      }
+      return ys;
+    };
+
+    const repackCluster = (from: number, to: number) => {
+      const asc = Array.from({ length: to - from }, (_, k) => from + k);
+      const desc = [...asc].reverse();
+      // Input order.
+      const input = [...asc].sort(
+        (a, b) => placed[idx[a]].i - placed[idx[b]].i
+      );
+      const orders = [asc, desc, input, [...input].reverse()];
+      if (asc.length <= 12) {
+        for (const seq of [asc, desc]) {
+          for (let k = 1; k < seq.length; k++) {
+            orders.push([...seq.slice(k), ...seq.slice(0, k)]);
+          }
+        }
+      }
+      for (const order of orders) {
+        for (const first of [cap, -cap, 0]) {
+          const ys = repackInOrder(from, to, order, first);
+          if (!ys) continue;
+          for (let t = from; t < to; t++) {
+            dodge[placed[idx[t]].i] = ys[t - from];
+          }
+          if (!clusterOverlaps(from, to)) return;
+        }
+      }
+      // No overlap-free arrangement found: restore the clamped result.
+      fitCluster(from, to, false);
     };
 
     let start = 0;

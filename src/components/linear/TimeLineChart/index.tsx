@@ -125,10 +125,10 @@ const TimeLineChart = <TData = any,>({
   const height = size?.height ?? 0;
 
   const refreshChart = useCallback(() => {
-    if (!data || data.length === 0) return;
-
     const svg = select(`#${id}`);
     svg.selectAll('*').remove();
+
+    if (!data || data.length === 0) return;
 
     const xFn = events?.isTime ? scaleTime() : scaleLinear();
 

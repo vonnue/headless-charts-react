@@ -231,14 +231,34 @@ const TimeLineChart = <TData = any,>({
       };
     });
 
-    // Render events (circles or rects)
+    // Render events (circles, rects or lines)
     g.selectAll('.event')
       .data(augmentedDataWithShapeClassNameAndSize)
       .enter()
       .append((d: any) => {
-        return d.shape === 'rect'
-          ? document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-          : document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        if (d.shape === 'line') {
+          const x = String(
+            xFn(
+              events.isTime ? new Date(d[events.startKey]) : d[events.startKey]
+            )
+          );
+          const top = yFn(d[y?.key || 1]) || 0;
+          const line = document.createElementNS(
+            'http://www.w3.org/2000/svg',
+            'line'
+          );
+          select(line)
+            .attr('x1', x)
+            .attr('x2', x)
+            .attr('y1', top)
+            .attr('y2', top + yFn.bandwidth())
+            .attr('stroke', 'currentColor');
+          return line;
+        }
+        return document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          d.shape === 'rect' ? 'rect' : 'circle'
+        );
       })
       .attr('class', (d: any) => `event fill-current ${d.className}`)
       .attr('x', (d: any) =>

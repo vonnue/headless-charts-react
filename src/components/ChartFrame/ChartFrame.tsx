@@ -208,7 +208,8 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
         if (!g) {
           groups.set(rows, (g = new Map()));
           for (let i = 0; i < rows.length; i++) {
-            if (!(i in rows)) continue;
+            // Sparse holes and null / undefined rows are not hover targets.
+            if (!(i in rows) || rows[i] == null) continue;
             const v = x.value(rows[i]);
             const k = band ? String(v ?? '') : Number(keyOf(v));
             if (!band && !Number.isFinite(k)) continue;

@@ -18,7 +18,7 @@ import {
   TooltipConfig,
 } from '@/types';
 import { timeFormat, utcFormat } from 'd3-time-format';
-import { isFiniteNumber, niceDomain, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
+import { isFiniteNumber, niceDomain, presentRows as compactRows, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { createTimeScale, isUtcTime, makeDateParser } from '@/utils/timeScale';
 import { tooltipRows } from '@/utils/tooltipRows';
@@ -467,6 +467,7 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
       pinnedExtent(
         [data],
         (d: TData) => {
+          if (d == null) return undefined;
           if (isTime) return toDateTime(d);
           if (!isValidX(d)) return undefined;
           return x.convert
@@ -528,6 +529,10 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
       isFan || isSurplus
         ? data.filter(isValidX)
         : [];
+    // Default (stacked) mode: sparse holes and null / undefined rows are
+    // skipped, as in fan and surplus/deficit mode, so stacking and the hover
+    // bisector never read fields of a missing row.
+    const stackedRows = isFan || isSurplus ? data : compactRows(data);
     const { duration, delay } = resolveDrawing(drawing);
 
     const xValue = (d: TData) =>
@@ -750,7 +755,7 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
       stacking?.type === 'diverging' &&
         stackerFn.offset(stackOffsetDiverging).order(stackOrderReverse);
 
-      dataStacked = stackerFn(data as Iterable<{ [key: string]: number }>);
+      dataStacked = stackerFn(stackedRows as Iterable<{ [key: string]: number }>);
 
       // @ts-ignore
       yDomain = [
@@ -1020,14 +1025,14 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
           )
           .attr('clip-path', `url(#${clipId})`)
           .on('mousemove', (event: MouseEvent) => {
-            const closest = closestDatum(data, event);
+            const closest = closestDatum(stackedRows, event);
             if (closest !== undefined) {
               tooltipHandlers.current.onMouseOver(event, closest);
             }
           })
           .on('mouseenter', (event: MouseEvent) => {
-            if (data[0] != null) {
-              tooltipHandlers.current.onMouseOver(event, data[0]);
+            if (stackedRows[0] != null) {
+              tooltipHandlers.current.onMouseOver(event, stackedRows[0]);
             }
           })
           .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());

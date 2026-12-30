@@ -177,3 +177,15 @@ export const pinnedExtent = <T, V extends number | string | Date>(
   }
   return [startPinned ? start : lo, endPinned ? end : hi];
 };
+
+/**
+ * `rows` without sparse holes and `null` / `undefined` slots, so charts can
+ * read row fields without guarding each access. Returns `rows` itself when
+ * every slot holds a row, keeping array identity for valid data.
+ */
+export const presentRows = <T>(rows: readonly T[]): readonly T[] => {
+  for (let i = 0; i < rows.length; i++) {
+    if (!(i in rows) || rows[i] == null) return rows.filter((d) => d != null);
+  }
+  return rows;
+};

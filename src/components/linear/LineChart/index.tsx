@@ -104,9 +104,9 @@ const SUPPORTED: ReadonlyArray<readonly [ChartScaleType, ChartScaleType]> = [
 type Row = Record<string, unknown>;
 type Column = LineMarksSeries;
 
-/** Present slots only, matching Array#map: sparse holes are skipped. */
+/** Present rows only: sparse holes and `null` / `undefined` slots are skipped. */
 function* present<T>(rows: readonly T[]): Generator<T> {
-  for (let i = 0; i < rows.length; i++) if (i in rows) yield rows[i];
+  for (let i = 0; i < rows.length; i++) if (i in rows && rows[i] != null) yield rows[i];
 }
 
 // One extent per series, then min-of-mins / max-of-maxes: a single flattened
@@ -139,7 +139,7 @@ const drawLines = (series: Column[], side: YSide, guides: boolean, ctx: DrawCont
   const valueOf = (column: Column) => (d: Row) =>
     yScale((d[column.key] || (column.unknown === 'zero' && 0)) as number);
   const rowsOf = (column: Column) =>
-    data.filter((d) => isFiniteNumber(d[column.key]) || column.unknown === 'zero');
+    data.filter((d) => d != null && (isFiniteNumber(d[column.key]) || column.unknown === 'zero'));
   const seriesG = g.append('g').attr('class', `${side}-g`).attr('clip-path', `url(#${ctx.clipId})`);
   // Labels and hover guides sit outside the plot clip.
   const labelsG = g.append('g').attr('class', 'line-labels');

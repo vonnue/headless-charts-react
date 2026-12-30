@@ -188,9 +188,10 @@ const RangePlot = <TData = any,>({
       className: 'axis--x axis',
     });
 
+    const clipId = `${id}-plot-clip`;
     svg
       .append('clipPath')
-      .attr('id', 'clip')
+      .attr('id', clipId)
       .append('rect')
       .attr('x', margin.left ?? 0)
       .attr('y', (margin.top ?? 0) - (padding.top || 0) - 10)
@@ -200,7 +201,7 @@ const RangePlot = <TData = any,>({
     const dataG = g
       .append('g')
       .attr('class', 'data')
-      .attr('clip-path', 'url(#clip)');
+      .attr('clip-path', `url(#${clipId})`);
 
     const dotRowsG = dataG
       .selectAll('g')
@@ -216,7 +217,7 @@ const RangePlot = <TData = any,>({
     // Draw the tails
     dotRowsG
       .append('polyline')
-      .attr('clip-path', 'url(#clip)')
+      .attr('clip-path', `url(#${clipId})`)
       .attr('class', (d: any) =>
         twMerge(
           `comet-tail fill-current stroke-0`,

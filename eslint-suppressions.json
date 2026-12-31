@@ -141,10 +141,10 @@
   },
   "src/components/linear/AreaChart/index.tsx": {
     "@typescript-eslint/ban-ts-comment": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 6
     },
     "@typescript-eslint/no-unused-expressions": {
       "count": 3
@@ -215,7 +215,7 @@
   },
   "src/components/ranges/CometPlot/index.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 11
     }
   },
   "src/components/ranges/RangePlot/RangePlot.stories.tsx": {

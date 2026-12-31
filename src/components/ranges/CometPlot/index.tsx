@@ -25,7 +25,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { chartClassName } from '@/utils';
 import { escapeHtml } from '@/utils/escapeHtml';
-import { resolveBound } from '@/utils/domain';
+import { isFiniteNumber, presentRows, resolveBound } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
 import { twMerge } from 'tailwind-merge';
@@ -152,15 +152,27 @@ const RangePlot = <TData = any,>({
 
     const g = svg.append('g');
 
+    const rows = presentRows(data);
+    const endpoint = (d: TData, key: string): number | undefined => {
+      const value = (d as Record<string, unknown>)[key];
+      return isFiniteNumber(value) ? value : undefined;
+    };
+
     const xFn = scaleLinear()
       .domain([
-        resolveBound(x.start, min(data.map((d: any) => d[x.fromKey]))),
-        resolveBound(x.end, max(data.map((d: any) => d[x.toKey]))),
+        resolveBound(
+          x.start,
+          min(Array.from(rows, (d) => endpoint(d, String(x.fromKey))), (v) => v ?? null) as number
+        ),
+        resolveBound(
+          x.end,
+          max(Array.from(rows, (d) => endpoint(d, String(x.toKey))), (v) => v ?? null) as number
+        ),
       ])
       .range([(margin.left ?? 0), width - (padding.right || 0) - (margin.right ?? 0)]);
 
     const yFn = scaleBand()
-      .domain(data.map((d: any) => d[y.key]))
+      .domain(rows.map((d: any) => d[y.key]))
       .range([
         (margin.top ?? 0) + (padding.top || 0),
         height - (margin.bottom ?? 0) - (padding.bottom || 0),
@@ -205,7 +217,7 @@ const RangePlot = <TData = any,>({
 
     const dotRowsG = dataG
       .selectAll('g')
-      .data(data)
+      .data(rows)
       .enter()
       .append('g')
       .on('mouseenter', onMouseOver)
@@ -214,8 +226,16 @@ const RangePlot = <TData = any,>({
 
     transition();
 
+    // Both charts describe a pair of values: draw a row only when both
+    // endpoints are finite. Keep its group so the row's tooltip still works.
+    const completeRowsG = dotRowsG.filter(
+      (d) =>
+        endpoint(d, String(x.fromKey)) !== undefined &&
+        endpoint(d, String(x.toKey)) !== undefined
+    );
+
     // Draw the tails
-    dotRowsG
+    completeRowsG
       .append('polyline')
       .attr('clip-path', `url(#${clipId})`)
       .attr('class', (d: any) =>
@@ -261,7 +281,7 @@ const RangePlot = <TData = any,>({
       );
 
     // Draw the head
-    dotRowsG
+    completeRowsG
       .append('path')
       .attr('class', (d: any) =>
         twMerge(

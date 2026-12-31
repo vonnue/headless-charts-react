@@ -6,6 +6,7 @@ import { select, selectAll } from 'd3-selection';
 import { ChartProps } from '@/types';
 import { chartClassName } from '@/utils';
 import { interruptTransitions } from '@/utils/interruptTransitions';
+import { isFiniteNumber, presentRows } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { transition } from 'd3-transition';
 import { twMerge } from 'tailwind-merge';
@@ -173,9 +174,13 @@ const RadarChart = <TData = any,>({
       for (let i = 0; i < metrics.length; i++) {
         const metricName = metrics[i].key;
         const angle = Math.PI / 2 + (2 * Math.PI * i) / metrics.length;
-        coordinates.push(angleToCoordinate(angle, d[metricName]));
+        const value: unknown = d[metricName];
+        // Skip missing vertices; the remaining vertices keep their own spokes.
+        if (isFiniteNumber(value)) {
+          coordinates.push(angleToCoordinate(angle, value));
+        }
       }
-      coordinates.push(coordinates[0]);
+      if (coordinates.length > 0) coordinates.push(coordinates[0]);
       return coordinates;
     }
 
@@ -183,7 +188,7 @@ const RadarChart = <TData = any,>({
 
     const radarArcs = g
       .selectAll('path')
-      .data(data)
+      .data(presentRows(data))
       .enter()
       .append('path')
       .attr('fill-opacity', 0.7)

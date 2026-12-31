@@ -81,4 +81,69 @@ describe('RangePlot with missing or invalid endpoints (#169)', () => {
       expectFinite(container);
     }
   });
+
+  it('renders numeric-string endpoints like numbers and skips other strings', async () => {
+    const rows: [unknown, unknown][] = [
+      ['9', '10'],
+      ['-2', '5'],
+      ['30', '3'],
+      ['', '4'],
+      ['   ', '4'],
+      ['2', 'bad'],
+      ['2', 'Infinity'],
+    ];
+    const draw = (id: string, convert: boolean) =>
+      render(
+        <RangePlot
+          id={id}
+          style={style}
+          data={rows.map(([a, b], i) => ({
+            name: String(i),
+            a: convert && i < 3 ? Number(a) : a,
+            b: convert && i < 3 ? Number(b) : b,
+          }))}
+          shape='circle'
+          y={{ key: 'name' }}
+          x={{ minKey: 'a', maxKey: 'b' }}
+          zooming={{ enabled: true }}
+        />
+      ).container;
+    const strings = draw('RangePlot-strings', false);
+    const numbers = draw('RangePlot-numbers', true);
+
+    const snapshot = (c: HTMLElement) =>
+      Array.from(c.querySelectorAll('g.data > g')).map((row) =>
+        Array.from(row.children).map((el) => ({
+          className: el.getAttribute('class'),
+          x1: el.getAttribute('x1'),
+          x2: el.getAttribute('x2'),
+          points: el.getAttribute('points'),
+          transform: el.getAttribute('transform'),
+        }))
+      );
+
+    expectFinite(strings);
+    expect(snapshot(strings).map((r) => r.length)).toEqual([3, 3, 3, 0, 0, 0, 0]);
+    await vi.waitFor(
+      () => {
+        const a = snapshot(strings);
+        const b = snapshot(numbers);
+        expect(a).toEqual(b);
+        const last = a[1][2];
+        const coordinate = Number(last.transform?.match(/translate\(([-\d.]+)/)?.[1]);
+        expect(coordinate).toBeCloseTo(355, 1);
+      },
+      { timeout: 4000, interval: 100 }
+    );
+    expectFinite(strings);
+
+    for (const c of [strings, numbers]) {
+      c.querySelector('svg')!.dispatchEvent(
+        new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -300, clientX: 150, clientY: 150 })
+      );
+      expectFinite(c);
+    }
+    expect(snapshot(strings)).toEqual(snapshot(numbers));
+
+  });
 });

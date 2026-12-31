@@ -6,7 +6,7 @@ import { select, selectAll } from 'd3-selection';
 import { ChartProps } from '@/types';
 import { chartClassName } from '@/utils';
 import { interruptTransitions } from '@/utils/interruptTransitions';
-import { isFiniteNumber, presentRows } from '@/utils/domain';
+import { toFiniteNumber, presentRows } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { transition } from 'd3-transition';
 import { twMerge } from 'tailwind-merge';
@@ -174,9 +174,9 @@ const RadarChart = <TData = any,>({
       for (let i = 0; i < metrics.length; i++) {
         const metricName = metrics[i].key;
         const angle = Math.PI / 2 + (2 * Math.PI * i) / metrics.length;
-        const value: unknown = d[metricName];
+        const value = toFiniteNumber(d[metricName]);
         // Skip missing vertices; the remaining vertices keep their own spokes.
-        if (isFiniteNumber(value)) {
+        if (value !== undefined) {
           coordinates.push(angleToCoordinate(angle, value));
         }
       }

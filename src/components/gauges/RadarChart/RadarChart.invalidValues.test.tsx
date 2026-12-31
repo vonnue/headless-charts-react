@@ -88,4 +88,28 @@ describe('RadarChart with missing or invalid values (#169)', () => {
     );
     expectFinite(container);
   });
+
+  it('renders numeric-string vertices like numbers and skips other strings', () => {
+    const draw = (id: string, data: Record<string, unknown>[]) => {
+      const { container } = render(<RadarChart {...args} id={id} data={data} />);
+      expectFinite(container);
+      const result = paths(container);
+      cleanup();
+      return result;
+    };
+    const strings = draw('radar-strings', [
+      { name: 'strings', a: '0.2', b: '0.4', c: '0.6', d: '0.8' },
+      { name: 'blank', a: '', b: '0.4', c: '0.6', d: '0.8' },
+      { name: 'space', a: '0.2', b: '  ', c: '0.6', d: '0.8' },
+      { name: 'bad', a: '0.2', b: '0.4', c: 'bad', d: 'Infinity' },
+    ]);
+    const numeric = draw('radar-numbers', [
+      { name: 'strings', a: 0.2, b: 0.4, c: 0.6, d: 0.8 },
+      { name: 'blank', a: undefined, b: 0.4, c: 0.6, d: 0.8 },
+      { name: 'space', a: 0.2, b: undefined, c: 0.6, d: 0.8 },
+      { name: 'bad', a: 0.2, b: 0.4, c: undefined, d: undefined },
+    ]);
+    expect(strings).toEqual(numeric);
+    expect(strings.map((d) => d.match(/[ML]/g)?.length ?? 0)).toEqual([5, 4, 4, 3]);
+  });
 });

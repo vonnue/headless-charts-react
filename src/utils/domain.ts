@@ -13,6 +13,16 @@ import { scaleLinear, scaleLog } from 'd3-scale';
 export const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
+/** A finite number, or a non-blank numeric string such as d3.csv produces. */
+export const toFiniteNumber = (value: unknown): number | undefined => {
+  if (isFiniteNumber(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value);
+    return isFiniteNumber(n) ? n : undefined;
+  }
+  return undefined;
+};
+
 /** `pinned` when it is a finite number, otherwise `fallback`. */
 export const resolveBound = <T,>(pinned: unknown, fallback: T): number | T =>
   isFiniteNumber(pinned) ? pinned : fallback;

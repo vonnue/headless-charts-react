@@ -24,7 +24,7 @@ import {
 } from '@/types';
 import { chartClassName } from '@/utils';
 import { escapeHtml } from '@/utils/escapeHtml';
-import { isFiniteNumber, presentRows, resolveBound } from '@/utils/domain';
+import { toFiniteNumber, presentRows, resolveBound } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
 import { zoom } from 'd3-zoom';
@@ -143,10 +143,8 @@ const RangePlot = <TData = any,>({
     const g = svg.append('g');
 
     const rows = presentRows(data);
-    const endpoint = (d: TData, key: string): number | undefined => {
-      const value = (d as Record<string, unknown>)[key];
-      return isFiniteNumber(value) ? value : undefined;
-    };
+    const endpoint = (d: TData, key: string): number | undefined =>
+      toFiniteNumber((d as Record<string, unknown>)[key]);
 
     const xFn = scaleLinear()
       /* eslint-disable */
@@ -201,6 +199,10 @@ const RangePlot = <TData = any,>({
 
     transition();
 
+    // Only rows with two finite endpoints are drawn.
+    const xPosition = (d: TData, key: unknown) =>
+      xFn(endpoint(d, String(key)) as number);
+
     // Both charts describe a pair of values: draw a row only when both
     // endpoints are finite. Keep its group so the row's tooltip still works.
     const completeRowsG = dotRowsG.filter(
@@ -213,9 +215,9 @@ const RangePlot = <TData = any,>({
       .append('line')
       .attr('clip-path', `url(#${clipId})`)
       // @ts-ignore
-      .attr('x1', (d) => xFn(d[x.minKey]))
+      .attr('x1', (d) => xPosition(d, x.minKey))
       // @ts-ignore
-      .attr('x2', (d) => xFn(d[x.minKey]))
+      .attr('x2', (d) => xPosition(d, x.minKey))
       // @ts-ignore
       .attr('y1', (d) => yFn(d[y.key]) + yFn.bandwidth() / 2)
       // @ts-ignore
@@ -224,7 +226,7 @@ const RangePlot = <TData = any,>({
       .transition()
       .duration(1000)
       // @ts-ignore
-      .attr('x2', (d) => xFn(d[x.maxKey]));
+      .attr('x2', (d) => xPosition(d, x.maxKey));
 
     completeRowsG
       .append('path')
@@ -234,7 +236,7 @@ const RangePlot = <TData = any,>({
         'transform',
         (d) =>
           // @ts-ignore
-          `translate(${xFn(d[x.minKey])},${
+          `translate(${xPosition(d, x.minKey)},${
             // @ts-ignore
             yFn(d[y.key]) + yFn.bandwidth() / 2
           })`
@@ -248,7 +250,7 @@ const RangePlot = <TData = any,>({
         'transform',
         (d) =>
           // @ts-ignore
-          `translate(${xFn(d[x.minKey])},${
+          `translate(${xPosition(d, x.minKey)},${
             // @ts-ignore
             yFn(d[y.key]) + yFn.bandwidth() / 2
           })`
@@ -259,7 +261,7 @@ const RangePlot = <TData = any,>({
         'transform',
         (d) =>
           // @ts-ignore
-          `translate(${xFn(d[x.maxKey])},${
+          `translate(${xPosition(d, x.maxKey)},${
             // @ts-ignore
             yFn(d[y.key]) + yFn.bandwidth() / 2
           })`
@@ -268,15 +270,15 @@ const RangePlot = <TData = any,>({
     const redraw = () => {
       svg.selectAll('.dot-plot-line')
         // @ts-ignore
-        .attr('x1', (d) => xFn(d[x.minKey]))
+        .attr('x1', (d) => xPosition(d, x.minKey))
         // @ts-ignore
-        .attr('x2', (d) => xFn(d[x.maxKey]));
+        .attr('x2', (d) => xPosition(d, x.maxKey));
 
       svg.selectAll('.start-dots').attr(
         'transform',
         (d) =>
           // @ts-ignore
-          `translate(${xFn(d[x.minKey])},${
+          `translate(${xPosition(d, x.minKey)},${
             // @ts-ignore
             yFn(d[y.key]) + yFn.bandwidth() / 2
           })`
@@ -285,7 +287,7 @@ const RangePlot = <TData = any,>({
         'transform',
         (d) =>
           // @ts-ignore
-          `translate(${xFn(d[x.maxKey])},${
+          `translate(${xPosition(d, x.maxKey)},${
             // @ts-ignore
             yFn(d[y.key]) + yFn.bandwidth() / 2
           })`

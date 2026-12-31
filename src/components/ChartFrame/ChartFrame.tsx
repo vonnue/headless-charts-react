@@ -193,9 +193,15 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
   const pointerOn = mode === 'shared' ? props.tooltip !== false : mode === 'nearest' && !!props.tooltip;
   if (pointerOn) {
     const layers = entries.filter((e) => measured.has(e) && e.paint);
-    const { x } = scales;
+    // The category axis: y for horizontal bars, otherwise x.
+    const horizontal = layers
+      .map((e) => measured.get(e) as Measured)
+      .find((m) => m.orientation === 'horizontal');
+    const category =
+      horizontal && scales.x.type !== 'band' ? scales[horizontal.side] : undefined;
+    const x = category ?? scales.x;
     const html = sharedHtml(latest, x);
-    // Built on the first hover: rows grouped by x once per paint, so a move is a bisect and a lookup.
+    // Built on the first hover: rows grouped by category once per paint, so a move is a bisect and a lookup.
     let index: HoverIndex | undefined;
     const build = (): HoverIndex => {
       const band = x.type === 'band' ? (x.scale as ScaleBand<string>) : undefined;
@@ -226,7 +232,7 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
       return { keys, centres, targets, by };
     };
     const move = (event: MouseEvent) => {
-      const [px] = pointer(event, node);
+      const px = pointer(event, node)[category ? 1 : 0];
       const { keys, centres, targets, by } = (index ??= build());
       if (!keys.length) return;
       // A continuous x is compared in data space, so the index survives zoom.

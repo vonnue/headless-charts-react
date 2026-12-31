@@ -355,7 +355,7 @@ describe('AreaChart time scaling stories (#15)', () => {
     paths.forEach((d) => expect(d).not.toContain('NaN'));
   });
 
-  it('draws NaN when isISO is misplaced on x (the #15 bug), so the check above can fail', () => {
+  it('skips unreadable dates without NaN when isISO is misplaced on x (the #15 bug)', () => {
     const args = TimeScaledAreaChart.input.args;
     const buggyX = { key: 'date', scalingFunction: 'time', isISO: true };
     render(
@@ -366,8 +366,9 @@ describe('AreaChart time scaling stories (#15)', () => {
       />
     );
 
-    const paths = areaPathData('buggy-time-area-chart');
-    expect(paths.some((d) => d.includes('NaN'))).toBe(true);
+    const areas = document.querySelectorAll('#buggy-time-area-chart .area path');
+    expect(areas.length).toBeGreaterThan(0);
+    areas.forEach((path) => expect(path.getAttribute('d') ?? '').toBe(''));
   });
 });
 

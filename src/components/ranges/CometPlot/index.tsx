@@ -25,7 +25,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { chartClassName } from '@/utils';
 import { escapeHtml } from '@/utils/escapeHtml';
-import { resolveBound } from '@/utils/domain';
+import { toFiniteNumber, presentRows, resolveBound } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
 import { twMerge } from 'tailwind-merge';
@@ -152,15 +152,25 @@ const RangePlot = <TData = any,>({
 
     const g = svg.append('g');
 
+    const rows = presentRows(data);
+    const endpoint = (d: TData, key: string): number | undefined =>
+      toFiniteNumber((d as Record<string, unknown>)[key]);
+
     const xFn = scaleLinear()
       .domain([
-        resolveBound(x.start, min(data.map((d: any) => d[x.fromKey]))),
-        resolveBound(x.end, max(data.map((d: any) => d[x.toKey]))),
+        resolveBound(
+          x.start,
+          min(Array.from(rows, (d) => endpoint(d, String(x.fromKey))), (v) => v ?? null) as number
+        ),
+        resolveBound(
+          x.end,
+          max(Array.from(rows, (d) => endpoint(d, String(x.toKey))), (v) => v ?? null) as number
+        ),
       ])
       .range([(margin.left ?? 0), width - (padding.right || 0) - (margin.right ?? 0)]);
 
     const yFn = scaleBand()
-      .domain(data.map((d: any) => d[y.key]))
+      .domain(rows.map((d: any) => d[y.key]))
       .range([
         (margin.top ?? 0) + (padding.top || 0),
         height - (margin.bottom ?? 0) - (padding.bottom || 0),
@@ -205,7 +215,7 @@ const RangePlot = <TData = any,>({
 
     const dotRowsG = dataG
       .selectAll('g')
-      .data(data)
+      .data(rows)
       .enter()
       .append('g')
       .on('mouseenter', onMouseOver)
@@ -214,14 +224,29 @@ const RangePlot = <TData = any,>({
 
     transition();
 
+    // Only rows with two finite endpoints are drawn.
+    const xPosition = (d: TData, key: unknown) =>
+      xFn(endpoint(d, String(key)) as number);
+
+    // Both charts describe a pair of values: draw a row only when both
+    // endpoints are finite. Keep its group so the row's tooltip still works.
+    const completeRowsG = dotRowsG.filter(
+      (d) =>
+        endpoint(d, String(x.fromKey)) !== undefined &&
+        endpoint(d, String(x.toKey)) !== undefined
+    );
+
     // Draw the tails
-    dotRowsG
+    completeRowsG
       .append('polyline')
       .attr('clip-path', `url(#${clipId})`)
       .attr('class', (d: any) =>
         twMerge(
           `comet-tail fill-current stroke-0`,
-          (d[x.fromKey] > d[x.toKey] ? x.classNameNegative : x.className) || '',
+          ((endpoint(d, String(x.fromKey)) as number) >
+            (endpoint(d, String(x.toKey)) as number)
+            ? x.classNameNegative
+            : x.className) || '',
           d.className || '',
           x.classNameTail
         )
@@ -229,17 +254,17 @@ const RangePlot = <TData = any,>({
       .attr(
         'points',
         (d: any) =>
-          `${xFn(d[x.fromKey])} ${
+          `${xPosition(d, x.fromKey)} ${
             (yFn(d[y.key]) || 0) + yFn.bandwidth() / 2
-          }, ${xFn(d[x.fromKey])} ${
+          }, ${xPosition(d, x.fromKey)} ${
             (yFn(d[y.key]) || 0) +
             yFn.bandwidth() / 2 -
             Math.sqrt((size || 100) / 4)
-          }, ${xFn(d[x.fromKey])} ${
+          }, ${xPosition(d, x.fromKey)} ${
             (yFn(d[y.key]) || 0) +
             Math.sqrt((size || 100) / 4) +
             yFn.bandwidth() / 2
-          }, ${xFn(d[x.fromKey])} ${(yFn(d[y.key]) || 0) + yFn.bandwidth() / 2}`
+          }, ${xPosition(d, x.fromKey)} ${(yFn(d[y.key]) || 0) + yFn.bandwidth() / 2}`
       )
       .transition()
       .duration(1000)
@@ -247,26 +272,29 @@ const RangePlot = <TData = any,>({
         'points',
         (d: any) =>
           // Draw a triangle From (minX midY) to (maxX midY-Sqrt(size)) to (maxX midY+Sqrt(size) to minX midY) and then close it
-          `${xFn(d[x.fromKey])} ${
+          `${xPosition(d, x.fromKey)} ${
             (yFn(d[y.key]) || 0) + yFn.bandwidth() / 2
-          }, ${xFn(d[x.toKey])} ${
+          }, ${xPosition(d, x.toKey)} ${
             (yFn(d[y.key]) || 0) -
             Math.sqrt((size || 100) / 4) +
             yFn.bandwidth() / 2
-          }, ${xFn(d[x.toKey])} ${
+          }, ${xPosition(d, x.toKey)} ${
             (yFn(d[y.key]) || 0) +
             Math.sqrt((size || 100) / 4) +
             yFn.bandwidth() / 2
-          }, ${xFn(d[x.fromKey])} ${(yFn(d[y.key]) || 0) + yFn.bandwidth() / 2}`
+          }, ${xPosition(d, x.fromKey)} ${(yFn(d[y.key]) || 0) + yFn.bandwidth() / 2}`
       );
 
     // Draw the head
-    dotRowsG
+    completeRowsG
       .append('path')
       .attr('class', (d: any) =>
         twMerge(
           `fill-current end-dots stroke-current stroke-0`,
-          (d[x.fromKey] > d[x.toKey] ? x.classNameNegative : x.className) || '',
+          ((endpoint(d, String(x.fromKey)) as number) >
+            (endpoint(d, String(x.toKey)) as number)
+            ? x.classNameNegative
+            : x.className) || '',
           d.className || '',
           x.classNameHead || ''
         )
@@ -275,7 +303,7 @@ const RangePlot = <TData = any,>({
       .attr(
         'transform',
         (d: any) =>
-          `translate(${xFn(d[x.fromKey])},${
+          `translate(${xPosition(d, x.fromKey)},${
             (yFn(d[y.key]) || 0) + yFn.bandwidth() / 2
           })`
       )
@@ -284,7 +312,7 @@ const RangePlot = <TData = any,>({
       .attr(
         'transform',
         (d: any) =>
-          `translate(${xFn(d[x.toKey])},${
+          `translate(${xPosition(d, x.toKey)},${
             (yFn(d[y.key]) || 0) + yFn.bandwidth() / 2
           })`
       );

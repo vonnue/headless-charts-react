@@ -18,12 +18,12 @@ import {
   TooltipConfig,
 } from '@/types';
 import { timeFormat, utcFormat } from 'd3-time-format';
-import { isFiniteNumber, niceDomain, presentRows as compactRows, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
+import { isFiniteNumber, toFiniteNumber, niceDomain, presentRows as compactRows, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { createTimeScale, isUtcTime, makeDateParser } from '@/utils/timeScale';
 import { tooltipRows } from '@/utils/tooltipRows';
 import useTooltip from '@/hooks/useTooltip';
-import { area, line } from 'd3-shape';
+import { area, line, type SeriesPoint } from 'd3-shape';
 import { chartClassName } from '@/utils';
 import { twMerge } from 'tailwind-merge';
 import { zoom } from 'd3-zoom';
@@ -451,10 +451,7 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
         return date instanceof Date && Number.isFinite(date.getTime());
       }
       const v = (d as Record<string, unknown>)[x.key];
-      return (
-        (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) &&
-        Number.isFinite(Number(v))
-      );
+      return toFiniteNumber(v) !== undefined;
     };
 
     const xFn =
@@ -745,7 +742,11 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
         { start: yStartPin, end: yEndPin }
       );
     } else {
-      const stackerFn = stack().keys(y.map((column) => column.key));
+      const stackerFn = stack()
+        .keys(y.map((column) => column.key))
+        // A missing value contributes nothing to the stack or the y domain;
+        // its point is omitted from that series' path below (#169).
+        .value((d, key) => toFiniteNumber(d[key]) ?? 0);
 
       stacking?.type === '100%' && stackerFn.offset(stackOffsetExpand);
 
@@ -998,24 +999,43 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
         })
         .on('mouseleave', () => tooltipHandlers.current.onMouseLeave());
     } else {
-      const areaFn = area()
-        .x((d: any) =>
+      const areaFn = area<SeriesPoint<TData>>()
+        .x((d) =>
           x.scalingFunction === 'time'
             ? xFn(toDateTime(d.data))
-            : xFn(d.data[x.key])
+            : xFn((d.data as unknown as Record<string, number>)[x.key])
         )
-        .y0((d: any) => yFn(d[0]))
-        .y1((d: any) => yFn(d[1]));
+        .y0((d) => yFn(d[0]))
+        .y1((d) => yFn(d[1]))
+        .defined((d) => isValidX(d.data));
 
       const areaG = g.append('g').attr('class', 'area');
+      // Joining across a missing value is only safe for one ordinary series:
+      // stacked layers count the missing value as zero, so the band must
+      // shrink to zero height there to avoid overlapping its neighbours.
+      const bridgeMissing =
+        y.length === 1 &&
+        stacking?.type !== '100%' &&
+        stacking?.type !== 'diverging';
 
       redraw = () => {
         areaG
           .selectAll('path')
           .data(dataStacked!)
           .join('path')
-          // @ts-ignore
-          .attr('d', areaFn)
+          .attr('d', (series) => {
+            const points = series as SeriesPoint<TData>[];
+            if (!bridgeMissing) return areaFn(points);
+            // As in LineChart, omit invalid values and join the neighbouring
+            // valid points. null keeps its existing meaning of zero here.
+            const key = series.key;
+            return areaFn(
+              points.filter((point) => {
+                const v = (point.data as Record<string, unknown>)[String(key)];
+                return toFiniteNumber(v) !== undefined || v === null;
+              })
+            );
+          })
           .attr('class', (d: any, i) =>
             twMerge(
               'fill-current stroke-1 [fill-opacity:50%]',

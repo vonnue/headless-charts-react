@@ -192,7 +192,7 @@
   },
   "src/components/linear/TimeLineChart/index.tsx": {
     "@typescript-eslint/ban-ts-comment": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 15

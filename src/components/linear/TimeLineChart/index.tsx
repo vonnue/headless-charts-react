@@ -174,18 +174,18 @@ const TimeLineChart = <TData = any,>({
 
     const g = svg.append('g');
 
-    const listOfYValues = [
-      // @ts-ignore
-      ...new Set(data.map((d) => (y?.key ? d[y?.key] : 1))),
-    ];
+    const laneFor = (d: TData) =>
+      y?.key ? (d as Record<string, string | number>)[y.key] : 1;
+    const listOfYValues = [...new Set(data.map(laneFor))];
 
-    const yFn = scaleBand()
+    const yFn = scaleBand<string | number>()
       .domain(listOfYValues)
       .range([
         (padding.top || 0) + (margin.top ?? 0),
         height - (padding.bottom || 0) - (margin.bottom ?? 0),
       ])
       .padding(padding.bar || 0.1);
+    const eventLaneTop = (d: TData) => yFn(laneFor(d)) ?? 0;
 
     g.append('g')
       .selectAll('rect')
@@ -263,7 +263,7 @@ const TimeLineChart = <TData = any,>({
               events.isTime ? new Date(d[events.startKey]) : d[events.startKey]
             )
           );
-          const top = yFn(d[y?.key || 1]) || 0;
+          const top = eventLaneTop(d);
           const line = document.createElementNS(
             'http://www.w3.org/2000/svg',
             'line'
@@ -298,12 +298,12 @@ const TimeLineChart = <TData = any,>({
       )
       .attr('cy', (d: any) =>
         d.shape === 'circle'
-          ? (yFn(d[y?.key || 1]) || 0) + yFn.bandwidth() / 2
+          ? eventLaneTop(d) + yFn.bandwidth() / 2
           : null
       )
       .attr('y', (d: any) =>
         d.shape === 'rect'
-          ? (yFn(d[y?.key || 1]) || 0) + yFn.bandwidth() / 4
+          ? eventLaneTop(d) + yFn.bandwidth() / 4
           : null
       )
       .attr('r', (d: any) => (d.shape === 'circle' ? d.size : null))

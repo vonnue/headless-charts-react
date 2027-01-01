@@ -1,5 +1,6 @@
 import { axisBottom, axisLeft, axisRight, axisTop } from 'd3-axis';
 import { chartClassName } from '@/utils';
+import { warnOnceInDev } from '@/utils/devEnvironment';
 import { escapeHtml } from '@/utils/escapeHtml';
 import { twMerge } from 'tailwind-merge';
 import { extent } from 'd3-array';
@@ -75,7 +76,8 @@ export interface NetworkProps<TData = any> extends ChartProps<TData> {
   id: string;
   className?: string;
   nodes: TData[]; // Data of actual nodes
-  edges: Array<EdgeType>; // Data of edges connecting the nodes
+  /** Edges connecting nodes by id. Edges with missing endpoints are skipped with a development warning. */
+  edges: Array<EdgeType>;
   dragging?: {
     enabled?: boolean;
     snapToNewPosition?: boolean;
@@ -265,31 +267,59 @@ const drawAxes = (
 };
 
 /**
- * Copies edges with source/target read from the configured keys, so the
- * caller's edges (and their objects) are never mutated by forceLink.
+ * Keep only edges whose endpoints exist. Copy them before forceLink mutates
+ * them, retaining the accepted input rows separately for stroke-width scaling.
  */
-const toLinks = (edges: EdgeType[], edgeDef: EdgeDef): LinkDatum[] => {
+const toLinks = (
+  edges: EdgeType[],
+  edgeDef: EdgeDef,
+  nodeIds: ReadonlySet<unknown>,
+  id: string
+): { links: LinkDatum[]; validEdges: EdgeType[] } => {
   const sourceKey = edgeDef?.sourceKey || 'source';
   const targetKey = edgeDef?.targetKey || 'target';
-  return edges.map((e) => ({
-    ...e,
-    source: e[sourceKey] as string,
-    target: e[targetKey] as string,
-  }));
+  const links: LinkDatum[] = [];
+  const validEdges: EdgeType[] = [];
+  const hasEndpoint = (value: unknown, key: string): value is string | number => {
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      warnOnceInDev(
+        `Network#${id}:invalid-endpoint:${key}`,
+        `Network#${id}: edges without a string or numeric node id for "${key}" are dropped.`
+      );
+      return false;
+    }
+    if (nodeIds.has(value)) return true;
+    warnOnceInDev(
+      `Network#${id}:unknown-node:${typeof value}:${value}`,
+      `Network#${id}: edges reference node id "${value}", which is not in \`nodes\`; those edges are dropped.`
+    );
+    return false;
+  };
+
+  for (const edge of edges) {
+    const source = edge[sourceKey];
+    const target = edge[targetKey];
+    const hasSource = hasEndpoint(source, sourceKey);
+    const hasTarget = hasEndpoint(target, targetKey);
+    if (!hasSource || !hasTarget) continue;
+    validEdges.push(edge);
+    links.push({ ...edge, source, target });
+  }
+  return { links, validEdges };
 };
 
-const createSimulation = (
-  nodes: NodeDatum[],
+const configureSimulation = (
+  simulation: Simulation<NodeDatum, LinkDatum>,
   links: LinkDatum[],
   idKey: string,
   width: number,
   height: number
 ): Simulation<NodeDatum, LinkDatum> =>
-  forceSimulation<NodeDatum, LinkDatum>(nodes)
+  simulation
     // Need to force links as edges
     .force(
       'link',
-      forceLink<NodeDatum, LinkDatum>(links).id((d) => d[idKey] as string)
+      forceLink<NodeDatum, LinkDatum>(links).id((d) => d[idKey] as string | number)
     )
     // Need to force x so that disjointed nodes don't go out of screen
     .force('x', forceX())
@@ -589,10 +619,14 @@ const Network = <TData = any,>({
     const scales = buildScales(simNodes, nodeDef, width, height, padding, margin);
     drawAxes(g, scales, nodeDef, width, height, margin);
 
-    const links = toLinks(edges, edgeDef);
-    const simulation = createSimulation(simNodes, links, nodeDef?.idKey, width, height);
+    // Validate against the same initialized node records that forceLink reads.
+    const simulation = forceSimulation<NodeDatum, LinkDatum>(simNodes);
+    const idKey = nodeDef?.idKey;
+    const nodeIds = new Set(simNodes.map((node) => node[idKey]));
+    const { links, validEdges } = toLinks(edges, edgeDef, nodeIds, id);
+    configureSimulation(simulation, links, idKey, width, height);
 
-    const link = drawEdges(g, links, edges, edgeDef);
+    const link = drawEdges(g, links, validEdges, edgeDef);
     const node = drawNodes(g, simNodes, nodeDef);
 
     if (nodeDef?.tooltip) {

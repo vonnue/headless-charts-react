@@ -123,7 +123,9 @@ describe('CometPlot with missing or invalid endpoints (#169)', () => {
         expect(a).toEqual(b);
         const last = a[1][1];
         const coordinate = Number(last.transform?.match(/translate\(([-\d.]+)/)?.[1]);
-        expect(coordinate).toBeCloseTo(355, 1);
+        // Domain now spans every endpoint, from -2 to 30 (#172).
+        // The row's end value 5 is 7/32 of the way across the plot.
+        expect(coordinate).toBeCloseTo(40 + (7 / 32) * 540, 1);
       },
       { timeout: 4000, interval: 100 }
     );

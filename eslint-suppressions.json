@@ -195,7 +195,7 @@
       "count": 13
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 15
     }
   },
   "src/components/ranges/BoxPlotH/BoxPlotH.stories.tsx": {

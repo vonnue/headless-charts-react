@@ -3,13 +3,13 @@ import { format as d3format } from 'd3-format';
 import { bisector } from 'd3-array';
 import type { ScaleBand, ScaleContinuousNumeric } from 'd3-scale';
 import { pointer, select } from 'd3-selection';
-import { zoom, type ZoomTransform } from 'd3-zoom';
 import 'd3-transition';
 
 import useIsomorphicLayoutEffect from '@/hooks/useIsomorphicLayoutEffect';
 import useChartSize, { type ChartSize } from '@/hooks/useChartSize';
 import useTooltip, { type UseTooltipResult } from '@/hooks/useTooltip';
 import { chartClassName } from '@/utils';
+import { bindChartZoom, resetChartZoom } from '@/utils/chartZoom';
 import { warnOnceInDev } from '@/utils/devEnvironment';
 import { resolveDrawing } from '@/utils/drawing';
 import { escapeHtml } from '@/utils/escapeHtml';
@@ -99,6 +99,7 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
   const entries = registry.ordered();
   entries.forEach((e) => select(e.node).selectAll('*').remove());
 
+  resetChartZoom(node);
   const { width, height } = size;
   const margin = merge(DEFAULT_MARGIN, props.margin);
   const padding = merge(NO_PADDING, props.padding);
@@ -267,18 +268,18 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
       });
   }
 
-  if (props.zooming) {
+  const { zooming } = props;
+  if (zooming && zooming.enabled !== false) {
     if (scales.x.type === 'band') {
       warnOnceInDev(`ChartFrame#${id}:band-zoom`, `[headless-charts] ChartFrame#${id}: zooming needs a linear or time x; it is ignored on a band x.`);
     } else {
       const range = scales.x.scale.range();
-      const extent: [[number, number], [number, number]] = [[margin.left, margin.top], [width, height]];
-      const behaviour = zoom<SVGSVGElement, unknown>()
-        .scaleExtent([1, 4])
-        .extent(extent)
-        .translateExtent(extent)
-        .on('zoom', (event: { transform: ZoomTransform }) => {
-          scales.x.scale.range(range.map((v) => event.transform.applyX(v)));
+      bindChartZoom(
+        node,
+        [[margin.left, margin.top], [width, height]],
+        [zooming.min ?? 1, zooming.max ?? 4],
+        (transform) => {
+          scales.x.scale.range(range.map((v) => transform.applyX(v)));
           entries.forEach((e) => {
             if (e.skip) return;
             if (e.paint?.zoom) e.paint.zoom();
@@ -287,8 +288,8 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
               draw(e);
             }
           });
-        });
-      svg.call(behaviour);
+        },
+      );
     }
   }
 };
@@ -353,6 +354,7 @@ export const ChartFrameBase = <T,>(props: ChartFrameProps<T> & { internal?: Fram
     return () => {
       registry.setPainter(() => {});
       interruptTransitions(node);
+      resetChartZoom(node);
     };
   }, [registry]);
 

@@ -1,11 +1,11 @@
 import { axisBottom, scaleBand, scaleLinear, scaleTime } from 'd3';
-import { max, min } from 'd3-array';
 import { select, selectAll } from 'd3-selection';
 import { useCallback, useEffect, useRef } from 'react';
 import useChartSize from '@/hooks/useChartSize';
 
 import { AxisConfig, ChartProps } from '@/types';
 import { chartClassName } from '@/utils';
+import { pinnedExtent, presentRows, toFiniteNumber } from '@/utils/domain';
 
 export interface TimeLineChartProps<TData = any> extends ChartProps<TData> {
   y?: AxisConfig<TData>;
@@ -132,10 +132,24 @@ const TimeLineChart = <TData = any,>({
 
     const xFn = events?.isTime ? scaleTime() : scaleLinear();
 
-    const minVal = min(data, (d: any) => d[events.startKey]);
-    const maxVal = max(data, (d: any) =>
-      events?.endKey ? d[events.endKey] : d[events.startKey]
-    );
+    const rows = presentRows(data);
+    const endpoints = rows.flatMap((d) => {
+      const row = d as Record<string, unknown>;
+      return events?.endKey
+        ? [row[String(events.startKey)], row[String(events.endKey)]]
+        : [row[String(events.startKey)]];
+    });
+    const domainValue = (v: unknown): number | undefined => {
+      if (!events?.isTime) return toFiniteNumber(v);
+      if (
+        (typeof v !== 'string' && typeof v !== 'number' && !(v instanceof Date)) ||
+        (typeof v === 'string' && v.trim() === '')
+      )
+        return undefined;
+      const time = new Date(v).getTime();
+      return Number.isFinite(time) ? time : undefined;
+    };
+    const [minVal, maxVal] = pinnedExtent([endpoints], domainValue);
 
     xFn
       .domain([
@@ -192,12 +206,19 @@ const TimeLineChart = <TData = any,>({
       .attr('height', yFn.bandwidth());
 
     const augmentedDataWithShapeClassNameAndSize = (data || []).map((d) => {
-      const shape = events?.shapeMapping
+      const selectedShape = events?.shapeMapping
         ? // @ts-ignore
           events?.shapeMapping[d[events?.shapeKey]]
         : events?.endKey
         ? 'rect'
         : 'circle';
+      // Start-only events are point markers when they have no valid end.
+      const shape =
+        selectedShape === 'rect' &&
+        events?.endKey &&
+        domainValue((d as Record<string, unknown>)[String(events.endKey)]) === undefined
+          ? 'circle'
+          : selectedShape;
 
       // @ts-ignore
       const eventWidth =

@@ -1,5 +1,4 @@
 import { ZoomTransform, zoom } from 'd3-zoom';
-import { max, min } from 'd3-array';
 import { scaleBand, scaleLinear } from 'd3-scale';
 import { select } from 'd3-selection';
 import {
@@ -25,7 +24,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { chartClassName } from '@/utils';
 import { escapeHtml } from '@/utils/escapeHtml';
-import { toFiniteNumber, presentRows, resolveBound } from '@/utils/domain';
+import { toFiniteNumber, presentRows, pinnedExtent } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
 import { twMerge } from 'tailwind-merge';
@@ -157,16 +156,17 @@ const RangePlot = <TData = any,>({
       toFiniteNumber((d as Record<string, unknown>)[key]);
 
     const xFn = scaleLinear()
-      .domain([
-        resolveBound(
+      .domain(
+        pinnedExtent(
+          [
+            rows.map((d) => endpoint(d, String(x.fromKey))),
+            rows.map((d) => endpoint(d, String(x.toKey))),
+          ],
+          (v) => v,
           x.start,
-          min(Array.from(rows, (d) => endpoint(d, String(x.fromKey))), (v) => v ?? null) as number
-        ),
-        resolveBound(
-          x.end,
-          max(Array.from(rows, (d) => endpoint(d, String(x.toKey))), (v) => v ?? null) as number
-        ),
-      ])
+          x.end
+        ) as [number, number]
+      )
       .range([(margin.left ?? 0), width - (padding.right || 0) - (margin.right ?? 0)]);
 
     const yFn = scaleBand()

@@ -109,19 +109,15 @@ function* present<T>(rows: readonly T[]): Generator<T> {
   for (let i = 0; i < rows.length; i++) if (i in rows && rows[i] != null) yield rows[i];
 }
 
-// One extent per series, then min-of-mins / max-of-maxes: a single flattened
-// extent compares mixed types differently (numeric [5, 6] plus string
-// ['10', '2'] must stay [5, 6]). No rows×series temporary array.
+// One extent per series, then min-of-mins / max-of-maxes.
+// No rows×series temporary array.
 const measureLines = (series: Column[], data: unknown[]): LayerMeasure => {
   const mins: Array<number | undefined> = [];
   const maxes: Array<number | undefined> = [];
   for (const column of series) {
     const [lo, hi] = d3Extent(
       (function* () {
-        for (const d of present(data as Row[])) {
-          const v = d[column.key];
-          if (typeof v !== 'number' || Number.isFinite(v)) yield v;
-        }
+        for (const d of present(data as Row[])) yield toFiniteNumber(d[column.key]);
       })() as Iterable<number>,
     );
     mins.push(lo);

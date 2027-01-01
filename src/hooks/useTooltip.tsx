@@ -219,7 +219,7 @@ const useTooltip = ({
         ? tooltipRows( // iterate over the keys and show the data
             config.keys.map((key: string) => [
               key,
-              deepValue(d, key) || deepValue(d.data, key) || '',
+              deepValue(d, key) ?? deepValue(d.data, key) ?? '',
             ])
           )
         : fallbackHtml // else if defaultHtml is given for a chart type

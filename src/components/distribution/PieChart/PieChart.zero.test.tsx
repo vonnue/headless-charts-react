@@ -148,10 +148,19 @@ describe('PieChart zero values (#181)', () => {
   });
 
   it.each([
+    // Upward semicircles keep the old centre: height − bottom margin − bottom padding.
+    { label: 'upward half at default dimensions', startAngle: -90, endAngle: 90, innerRadius: 0, radius: 360, x: 400, y: 460 },
+    { label: 'upward half at story dimensions', startAngle: -90, endAngle: 90, innerRadius: 0, radius: 168, x: 208, y: 216, width: 416, height: 256 },
+    {
+      label: 'upward half with custom margins and padding', startAngle: -90, endAngle: 90, innerRadius: 0, radius: 363, x: 411, y: 463,
+      margin: { top: 10, right: 20, bottom: 30, left: 40 },
+      padding: { top: 5, right: 6, bottom: 7, left: 8 },
+    },
     { label: 'quarter', startAngle: 0, endAngle: 90, innerRadius: 0, radius: 420, x: 190, y: 460 },
     { label: 'right-facing half', startAngle: 0, endAngle: 180, innerRadius: 0, radius: 210, x: 295, y: 250 },
     { label: 'bottom three-quarter donut', startAngle: 45, endAngle: 315, innerRadius: 0.5, radius: 420 / (1 + Math.SQRT1_2), x: 400, y: 250 - (420 / (1 + Math.SQRT1_2)) * (1 - Math.SQRT1_2) / 2 },
-  ])('fits every slice of a $label inside the SVG', ({ startAngle, endAngle, innerRadius, radius, x, y }) => {
+  ])('fits every slice of a $label inside the SVG', ({ startAngle, endAngle, innerRadius, radius, x, y, width = 800, height = 500, margin, padding }) => {
+    installResizeMocks({ width, height });
     render(
       <PieChart
         {...args}
@@ -159,6 +168,8 @@ describe('PieChart zero values (#181)', () => {
         startAngle={startAngle}
         endAngle={endAngle}
         innerRadius={innerRadius}
+        {...(margin ? { margin } : {})}
+        {...(padding ? { padding } : {})}
       />
     );
     const transform = document
@@ -174,9 +185,9 @@ describe('PieChart zero values (#181)', () => {
     expect(points.length).toBeGreaterThan(0);
     for (const [x, y] of points) {
       expect(x).toBeGreaterThanOrEqual(-1e-6);
-      expect(x).toBeLessThanOrEqual(800 + 1e-6);
+      expect(x).toBeLessThanOrEqual(width + 1e-6);
       expect(y).toBeGreaterThanOrEqual(-1e-6);
-      expect(y).toBeLessThanOrEqual(500 + 1e-6);
+      expect(y).toBeLessThanOrEqual(height + 1e-6);
     }
   });
 

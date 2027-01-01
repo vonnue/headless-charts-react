@@ -317,10 +317,13 @@ const PieChart = <TData = any,>({
           chartArea[0] / 2 -
           (radius * (bounds.left + bounds.right)) / 2
         },${
-          (margin.top ?? 0) +
-          (padding.top || 0) +
-          chartArea[1] / 2 -
-          (radius * (bounds.top + bounds.bottom)) / 2
+          // Arcs above their centre (e.g. an upward semicircle) sit on the bottom edge.
+          !fullCircle && bounds.bottom === 0
+            ? height - (margin.bottom ?? 0) - (padding.bottom ?? 0) - radius * bounds.bottom
+            : (margin.top ?? 0) +
+              (padding.top || 0) +
+              chartArea[1] / 2 -
+              (radius * (bounds.top + bounds.bottom)) / 2
         })`
       );
 

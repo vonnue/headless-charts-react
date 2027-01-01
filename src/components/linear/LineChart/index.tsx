@@ -35,7 +35,7 @@ import {
   type YSide,
 } from '@/components/ChartFrame';
 import type { AxisConfig, ChartProps, SeriesAxisConfig, TooltipConfig } from '@/types';
-import { isFiniteNumber, pinnedEnd, pinnedStart } from '@/utils/domain';
+import { isFiniteNumber, isValidX, pinnedEnd, pinnedStart, presentRows, toFiniteNumber } from '@/utils/domain';
 
 /**
  * Props for LineChart.
@@ -118,7 +118,10 @@ const measureLines = (series: Column[], data: unknown[]): LayerMeasure => {
   for (const column of series) {
     const [lo, hi] = d3Extent(
       (function* () {
-        for (const d of present(data as Row[])) yield d[column.key];
+        for (const d of present(data as Row[])) {
+          const v = d[column.key];
+          if (typeof v !== 'number' || Number.isFinite(v)) yield v;
+        }
       })() as Iterable<number>,
     );
     mins.push(lo);
@@ -137,9 +140,13 @@ const drawLines = (series: Column[], side: YSide, guides: boolean, ctx: DrawCont
   const data = ctx.data as Row[];
   const { duration } = ctx.drawing;
   const valueOf = (column: Column) => (d: Row) =>
-    yScale((d[column.key] || (column.unknown === 'zero' && 0)) as number);
-  const rowsOf = (column: Column) =>
-    data.filter((d) => d != null && (isFiniteNumber(d[column.key]) || column.unknown === 'zero'));
+    yScale(toFiniteNumber(d[column.key]) ?? (column.unknown === 'zero' ? 0 : NaN));
+  // Only absent rows are skipped (#164); a present row with a missing value breaks the line.
+  const lineRows = presentRows(data) as Row[];
+  const defined = (column: Column) => (d: Row) =>
+    (scales.x.type === 'band' || isValidX(scales.x.value(d), scales.x.type === 'time')) &&
+    (toFiniteNumber(d[column.key]) !== undefined || column.unknown === 'zero');
+  const rowsOf = (column: Column) => lineRows.filter(defined(column));
   const seriesG = g.append('g').attr('class', `${side}-g`).attr('clip-path', `url(#${ctx.clipId})`);
   // Labels and hover guides sit outside the plot clip.
   const labelsG = g.append('g').attr('class', 'line-labels');
@@ -154,13 +161,14 @@ const drawLines = (series: Column[], side: YSide, guides: boolean, ctx: DrawCont
         const columnG = select(this);
         const rows = rowsOf(column);
         const path = line<Row>()
+          .defined(defined(column))
           .x((d) => scales.x.position(d))
           .y(valueOf(column))
           .curve(CURVES[column.curve as keyof typeof CURVES] ?? curveLinear);
         const isNew = columnG.select(`path.${side}-series`).empty();
         const seriesPath = columnG
           .selectAll<SVGPathElement, Row[]>(`path.${side}-series`)
-          .data([rows])
+          .data([lineRows])
           .join((enter) =>
             enter
               .append('path')
@@ -206,7 +214,7 @@ const drawLines = (series: Column[], side: YSide, guides: boolean, ctx: DrawCont
       guideG.selectAll('*').remove();
       const d = state?.datums[0] as Row | undefined;
       if (!guides || !state || !d) return;
-      const values = series.map((column) => d[column.key]).filter(isFiniteNumber);
+      const values = series.map((column) => toFiniteNumber(d[column.key])).filter(isFiniteNumber);
       const top = values.length ? yScale(max(values) as number) : plot.bottom;
       const guide = (x1: number, x2: number, y1: number, y2: number, dash: string) =>
         guideG
@@ -223,7 +231,7 @@ const drawLines = (series: Column[], side: YSide, guides: boolean, ctx: DrawCont
     tooltipRows: (datums) =>
       (datums as Row[]).flatMap((d) =>
         series
-          .filter((column) => isFiniteNumber(d[column.key]) || column.unknown === 'zero')
+          .filter((column) => toFiniteNumber(d[column.key]) !== undefined || column.unknown === 'zero')
           .map((column) => ({ key: column.key, label: column.key, value: d[column.key], datum: d })),
       ),
   };

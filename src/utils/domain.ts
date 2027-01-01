@@ -23,6 +23,12 @@ export const toFiniteNumber = (value: unknown): number | undefined => {
   return undefined;
 };
 
+/** A valid x: a readable date on a time axis, otherwise a finite number or numeric string. */
+export const isValidX = (value: unknown, time = false): boolean =>
+  time
+    ? value instanceof Date && Number.isFinite(value.getTime())
+    : toFiniteNumber(value) !== undefined;
+
 /** `pinned` when it is a finite number, otherwise `fallback`. */
 export const resolveBound = <T,>(pinned: unknown, fallback: T): number | T =>
   isFiniteNumber(pinned) ? pinned : fallback;

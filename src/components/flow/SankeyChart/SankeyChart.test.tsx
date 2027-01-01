@@ -644,7 +644,8 @@ describe('SankeyChart', () => {
   it('31: no d3-sankey dependency', () => {
     const root = path.resolve(__dirname, '../../../..');
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-    expect(Object.keys(pkg.dependencies)).toEqual(['d3']);
+    // Published declaration dependencies do not add runtime code.
+    expect(Object.keys(pkg.dependencies).filter((name) => !name.startsWith('@types/'))).toEqual(['d3']);
     const files: string[] = [];
     const walk = (dir: string) =>
       readdirSync(dir).forEach((f) => {

@@ -114,6 +114,10 @@ yarn storybook
 
 # Build the library
 yarn build
+
+# Smoke-test runtime exports and type-check an isolated npm tarball install
+yarn test:exports
+yarn test:package-types
 ```
 
 ## Contributing

@@ -18,7 +18,7 @@ import {
   TooltipConfig,
 } from '@/types';
 import { timeFormat, utcFormat } from 'd3-time-format';
-import { isFiniteNumber, toFiniteNumber, niceDomain, presentRows as compactRows, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
+import { isFiniteNumber, isValidX as validX, toFiniteNumber, niceDomain, presentRows as compactRows, pinnedEnd, pinnedExtent, pinnedStart } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { createTimeScale, isUtcTime, makeDateParser } from '@/utils/timeScale';
 import { tooltipRows } from '@/utils/tooltipRows';
@@ -446,12 +446,8 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
     // bisector never calls getTime() on null.
     const isValidX = (d: TData | undefined): d is TData => {
       if (d == null) return false;
-      if (x.scalingFunction === 'time') {
-        const date = parseDate((d as Record<string, unknown>)[x.key]);
-        return date instanceof Date && Number.isFinite(date.getTime());
-      }
       const v = (d as Record<string, unknown>)[x.key];
-      return toFiniteNumber(v) !== undefined;
+      return x.scalingFunction === 'time' ? validX(parseDate(v), true) : validX(v);
     };
 
     const xFn =

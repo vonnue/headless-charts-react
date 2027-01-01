@@ -153,7 +153,7 @@ describe('LineChart extent over sparse data and mixed-type series', () => {
     expect(ys[1]).toBeCloseTo(TOP, 2);
   });
 
-  it('combines per-series y extents so mixed types keep the numeric domain', () => {
+  it('combines numeric and numeric-string series into one y domain', () => {
     const { container } = render(
       <LineChart
         {...layout}
@@ -169,14 +169,38 @@ describe('LineChart extent over sparse data and mixed-type series', () => {
         ]}
       />
     );
-    // Per-series: [5, 6] and ['10', '2']; combined with min-of-mins / max-of-maxes
-    // this stays [5, 6]. A flattened extent becomes [2, 2].
-    const ys = pathYs(container, 'line-mixed-type-extent');
-    expect(ys[0]).toBeCloseTo(BOTTOM, 2);
-    expect(ys[ys.length - 1]).toBeCloseTo(TOP, 2);
+    // a spans [5, 6] and b spans [2, 10], so the shared domain is [2, 10].
     const left = ticks(container, 'left');
-    expect(left.get('5.0')).toBeCloseTo(BOTTOM, 2);
-    expect(left.get('6.0')).toBeCloseTo(TOP, 2);
-    expect(left.has('2')).toBe(false);
+    expect(left.get('2')).toBeCloseTo(BOTTOM, 2);
+    expect(left.get('10')).toBeCloseTo(TOP, 2);
+    const ys = pathYs(container, 'line-mixed-type-extent');
+    expect(ys[0]).toBeCloseTo(BOTTOM - (3 / 8) * (BOTTOM - TOP), 2);
+    expect(ys[1]).toBeCloseTo(BOTTOM - (4 / 8) * (BOTTOM - TOP), 2);
   });
+
+  const numericCases: [string, unknown[]][] = [
+    ['all-string', ['9', '10', '2']],
+    ['mixed number and string', [9, '10', 2]],
+  ];
+  for (const [name, values] of numericCases) {
+    it(`uses a numeric 2–10 y domain for ${name} series`, () => {
+      const { container } = render(
+        <LineChart
+          {...layout}
+          id='line-string-extent'
+          data={values.map((a, i) => ({ t: i + 1, a }))}
+          x={{ key: 't' }}
+          y={[{ key: 'a', symbol: 'none' }]}
+        />
+      );
+      const left = ticks(container, 'left');
+      expect(left.get('2')).toBeCloseTo(BOTTOM, 2);
+      expect(left.get('10')).toBeCloseTo(TOP, 2);
+      const ys = pathYs(container, 'line-string-extent');
+      expect(ys).toHaveLength(3);
+      expect(ys[0]).toBeCloseTo(BOTTOM - (7 / 8) * (BOTTOM - TOP), 2);
+      expect(ys[1]).toBeCloseTo(TOP, 2);
+      expect(ys[2]).toBeCloseTo(BOTTOM, 2);
+    });
+  }
 });

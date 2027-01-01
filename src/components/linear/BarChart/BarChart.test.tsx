@@ -11,17 +11,23 @@ import { resetDevWarnings } from '@/utils/devEnvironment';
 describe('BarChart', () => {
   const x = [
       {
-        key: 'reading',
+        key: 'macbook',
         className: 'text-red-500',
       },
-      { key: 'value', className: 'text-blue-500' },
+      { key: 'ipad', className: 'text-blue-500' },
     ],
-    y = { key: 'name' };
+    y = { key: 'year' };
   it('renders Simple bar chart', () => {
-    render(<BarChart id='bar-chart' data={data} x={x} y={y} />);
-    //screen.debug();
-
-    expect(screen).toBeTruthy();
+    const { container } = render(<BarChart id='bar-chart' data={data} x={x} y={y} />);
+    const bars = container.querySelectorAll('g.marks rect');
+    expect(bars).toHaveLength(data.length * x.length);
+    bars.forEach((bar) => {
+      for (const dimension of ['width', 'height']) {
+        const size = Number(bar.getAttribute(dimension));
+        expect(Number.isFinite(size)).toBe(true);
+        expect(size).toBeGreaterThan(0);
+      }
+    });
   });
 
   it('renders Styled Grouped bar chart', () => {
@@ -162,8 +168,8 @@ describe('BarChart', () => {
     const props = {
       id: 'bar-warn',
       data,
-      x: [{ key: 'reading' }, { key: 'missing' }],
-      y: { key: 'name', padding: 1000 },
+      x: [{ key: 'macbook' }, { key: 'missing' }],
+      y: { key: 'year', padding: 1000 },
       style: { width: '400px', height: '200px' },
     };
     const { rerender } = render(<BarChart {...props} />);
@@ -296,15 +302,16 @@ describe('BarChart drawing cleanup (#13)', () => {
       <BarChart
         id='bar-interrupt'
         data={data}
-        x={[{ key: 'reading' }, { key: 'value' }]}
-        y={{ key: 'name' }}
+        x={[{ key: 'macbook' }, { key: 'ipad' }]}
+        y={{ key: 'year' }}
         drawing={{ duration: 1000 }}
         style={{ width: '400px', height: '200px' }}
       />
     );
     const bars = Array.from(
-      document.querySelectorAll<SVGRectElement>('#bar-interrupt rect.fill-current')
+      document.querySelectorAll<SVGRectElement>('#bar-interrupt g.marks rect')
     );
+    expect(bars).toHaveLength(data.length * 2);
     expect(bars.some((b) => Reflect.has(b, '__transition'))).toBe(true);
 
     expect(unmount).not.toThrow();

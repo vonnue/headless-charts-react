@@ -164,11 +164,12 @@ export const niceDomain = (
  *   `x.convert` never runs when both ends are pinned.
  * - Several lists (one per layer) give the union of their extents; a list
  *   passed twice (layers sharing the frame's data) is walked once.
+ * - Generators yield values lazily and are consumed only when an end is unpinned.
  * - `null` / `undefined` values are ignored; an unpinned end with no values
  *   is `undefined`.
  */
 export const pinnedExtent = <T, V extends number | string | Date>(
-  lists: readonly (readonly T[])[],
+  lists: readonly (readonly T[] | Generator<T>)[],
   value: (d: T) => V | null | undefined,
   start?: unknown,
   end?: unknown
@@ -180,7 +181,11 @@ export const pinnedExtent = <T, V extends number | string | Date>(
   if (!startPinned || !endPinned) {
     const present = function* (): Generator<V | null | undefined> {
       for (const list of new Set(lists)) {
-        for (let i = 0; i < list.length; i++) if (i in list) yield value(list[i]);
+        if (Array.isArray(list)) {
+          for (let i = 0; i < list.length; i++) if (i in list) yield value(list[i]);
+        } else {
+          for (const item of list as Generator<T>) yield value(item);
+        }
       }
     };
     [lo, hi] = extent(present() as Iterable<number>) as unknown as [V | undefined, V | undefined];

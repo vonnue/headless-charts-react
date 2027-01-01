@@ -24,7 +24,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { chartClassName } from '@/utils';
 import { escapeHtml } from '@/utils/escapeHtml';
-import { toFiniteNumber, presentRows, pinnedExtent } from '@/utils/domain';
+import { toFiniteNumber, presentRows, pinnedExtent, isFiniteNumber } from '@/utils/domain';
 import { interruptTransitions } from '@/utils/interruptTransitions';
 import { transition } from 'd3-transition';
 import { twMerge } from 'tailwind-merge';
@@ -155,13 +155,16 @@ const RangePlot = <TData = any,>({
     const endpoint = (d: TData, key: string): number | undefined =>
       toFiniteNumber((d as Record<string, unknown>)[key]);
 
+    const bothPinned = isFiniteNumber(x.start) && isFiniteNumber(x.end);
     const xFn = scaleLinear()
       .domain(
         pinnedExtent(
-          [
-            rows.map((d) => endpoint(d, String(x.fromKey))),
-            rows.map((d) => endpoint(d, String(x.toKey))),
-          ],
+          bothPinned
+            ? []
+            : [
+                rows.map((d) => endpoint(d, String(x.fromKey))),
+                rows.map((d) => endpoint(d, String(x.toKey))),
+              ],
           (v) => v,
           x.start,
           x.end

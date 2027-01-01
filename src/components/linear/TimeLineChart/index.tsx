@@ -132,13 +132,6 @@ const TimeLineChart = <TData = any,>({
 
     const xFn = events?.isTime ? scaleTime() : scaleLinear();
 
-    const rows = presentRows(data);
-    const endpoints = rows.flatMap((d) => {
-      const row = d as Record<string, unknown>;
-      return events?.endKey
-        ? [row[String(events.startKey)], row[String(events.endKey)]]
-        : [row[String(events.startKey)]];
-    });
     const domainValue = (v: unknown): number | undefined => {
       if (!events?.isTime) return toFiniteNumber(v);
       if (
@@ -149,7 +142,14 @@ const TimeLineChart = <TData = any,>({
       const time = new Date(v).getTime();
       return Number.isFinite(time) ? time : undefined;
     };
-    const [minVal, maxVal] = pinnedExtent([endpoints], domainValue);
+    const endpoints = function* (): Generator<unknown> {
+      for (const d of presentRows(data)) {
+        const row = d as Record<string, unknown>;
+        yield row[String(events.startKey)];
+        if (events?.endKey) yield row[String(events.endKey)];
+      }
+    };
+    const [minVal, maxVal] = pinnedExtent([endpoints()], domainValue);
 
     xFn
       .domain([

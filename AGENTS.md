@@ -35,7 +35,7 @@ Requests usually name a chart type ("a waterfall chart", "a streamgraph") rather
 | BoxPlot, box plot, box and whisker plot, box and whisker chart, box chart, quartile plot, vertical box plot | [`BoxPlot`](#boxplot) | Base component, no extra configuration |
 | BoxPlotH | [`BoxPlot`](#boxplot) | Deprecated. Use `<BoxPlot orientation="horizontal">`. Will be removed in 0.4.0. |
 | BoxPlotV | [`BoxPlot`](#boxplot) | Deprecated. Use `<BoxPlot orientation="vertical">`. Will be removed in 0.4.0. |
-| Bubble chart, bubble plot, proportional symbol chart | [`ScatterPlot`](#scatterplot) | Add `size={{ key: "population", min: 2, max: 20 }}`. Radius is scaled between `min` and `max` pixels. |
+| Bubble chart, bubble plot, proportional symbol chart | [`ScatterPlot`](#scatterplot) | Add `size={{ key: "population", min: 2, max: 20 }}`. Values are scaled linearly to symbol areas between `min` and `max` in square pixels (px²), not radii. If either bound is missing or non-finite, points use a constant area (`size.default` or 12 px²). |
 | BulletChart, bullet graph, kpi bar, target vs actual chart | [`BulletChart`](#bulletchart) | Base component, no extra configuration |
 | Bump chart, rank chart, ranking chart, bump plot, rank over time | [`LineChart`](#linechart) | Convert values to ranks with `utils.convertToRanks(data, y, x)` — it takes the same `y` array and `x` object you pass to the chart — then set `curve: "bumpX"` and `label: { show: true }` on each series, and `reverse` so rank 1 sits at the top. |
 | Calendar heatmap, month-year heatmap, seasonality chart, activity heatmap | [`WaffleChart`](#wafflechart) | Map the finer time unit to `y` and the coarser to `x`, then colour by the measure. Use a diverging scale such as `interpolateRdYlGn` for values with a meaningful middle. |
@@ -1709,7 +1709,7 @@ One point per record positioned by two measures, revealing correlation, clusters
 | `x` | quantitative | yes | Numeric key for the horizontal position. |
 | `y` | quantitative | yes | Numeric key for the vertical position. |
 | `color` | color | no | Categorical key plus a `classNameMap` to colour points by group. |
-| `size` | size | no | Numeric key plus `min`/`max` radius to encode a third measure as bubble size. |
+| `size` | size | no | Numeric key plus finite `min` and `max` symbol areas in square pixels (px²) to encode a third measure. Either bound can be `0`. |
 | `shape` | shape | no | Second categorical key plus a `shapeMap`, useful for accessibility alongside colour. |
 
 **Required props:** `id`, `data`, `x`, `y`
@@ -1727,11 +1727,11 @@ One point per record positioned by two measures, revealing correlation, clusters
 
 #### Bubble chart (ScatterPlot)
 
-A scatter plot whose point radius encodes a third measure, showing three quantities at once.
+A scatter plot whose point area encodes a third measure, showing three quantities at once.
 
 **Also called:** bubble plot, proportional symbol chart
 
-**Configuration:** Add `size={{ key: "population", min: 2, max: 20 }}`. Radius is scaled between `min` and `max` pixels.
+**Configuration:** Add `size={{ key: "population", min: 2, max: 20 }}`. Values are scaled linearly to symbol areas between `min` and `max` in square pixels (px²), not radii. If either bound is missing or non-finite, points use a constant area (`size.default` or 12 px²).
 
 **Use when**
 

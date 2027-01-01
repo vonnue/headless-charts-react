@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
+import { symbol, symbolCircle } from 'd3';
 
 import ScatterPlot from '.';
 import data from './sample.json';
@@ -47,21 +48,43 @@ describe('ScatterPlot', () => {
     expect(svg).toBeTruthy();
   });
 
-  it('renders with size mapping', () => {
-    render(
+  it.each([
+    { name: 'positive bounds', min: 4, max: 20, areas: [4, 8, 20] },
+    { name: 'a zero minimum', min: 0, max: 20, areas: [0, 5, 20] },
+    { name: 'a zero maximum', min: 20, max: 0, areas: [20, 15, 0] },
+    {
+      name: 'a NaN minimum and an explicit fallback',
+      min: NaN,
+      max: 20,
+      fallback: 9,
+      areas: [9, 9, 9],
+    },
+    {
+      name: 'an infinite maximum and no explicit fallback',
+      min: 4,
+      max: Infinity,
+      areas: [12, 12, 12],
+    },
+  ])('renders the expected symbol areas with $name', ({ min, max, fallback, areas }) => {
+    const { container } = render(
       <ScatterPlot
-        {...defaultArgs}
         id='scatter-sized'
-        size={{
-          key: 'population',
-          min: 3,
-          max: 20,
-        }}
+        style={{ width: '500px', height: '300px' }}
+        data={[
+          { x: 1, y: 2, value: 10 },
+          { x: 2, y: 3, value: 20 },
+          { x: 3, y: 4, value: 50 },
+        ]}
+        x={{ key: 'x' }}
+        y={{ key: 'y' }}
+        size={{ key: 'value', min, max, default: fallback }}
       />
     );
 
-    const svg = document.getElementById('scatter-sized');
-    expect(svg).toBeTruthy();
+    const paths = container.querySelectorAll('g[clip-path="url(#scatter-sized-plot-clip)"] > path');
+    expect(Array.from(paths, (path) => path.getAttribute('d'))).toEqual(
+      areas.map((area) => symbol(symbolCircle, area)())
+    );
   });
 
   it('renders axes', () => {

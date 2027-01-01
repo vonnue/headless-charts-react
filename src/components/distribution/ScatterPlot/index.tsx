@@ -130,7 +130,9 @@ const sortedBands = (labels: string[]) =>
  *
  * **Specialised types**
  * - Bubble chart — Add `size={{ key: "population", min: 2, max: 20 }}`.
- *   Radius is scaled between `min` and `max` pixels.
+ *   Values are scaled linearly to symbol areas between `min` and `max` in
+ *   square pixels (px²), not radii. If either bound is missing or
+ *   non-finite, points use a constant area (`size.default` or 12 px²).
  * - Connected scatterplot — Set `connect={{ enabled: true, className:
  *   "stroke-gray-400" }}`. Points join in the order the data is given, so
  *   sort it first.
@@ -468,8 +470,10 @@ const ScatterPlot = <TData = any,>({
 
     const sizeScale =
       size &&
-      size.min &&
-      size.max &&
+      size.min != null &&
+      size.max != null &&
+      Number.isFinite(size.min) &&
+      Number.isFinite(size.max) &&
       scaleLinear()
         .domain(
           extent(data, (d: any) => (size.key ? d[size.key] : 1)) as [

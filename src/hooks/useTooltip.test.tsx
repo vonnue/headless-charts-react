@@ -16,8 +16,7 @@
  * State:           hidden -> shown -> moved -> hidden -> shown again.
  *
  * The H-numbered cases come from the locked spec and are expected to be red on
- * the pre-fix implementation; they are NOT marked `it.fails`. The one
- * out-of-scope bug (falsy key values rendered blank) stays an `it.fails`.
+ * the pre-fix implementation; they are NOT marked `it.fails`.
  */
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -352,6 +351,12 @@ describe('useTooltip', () => {
       { name: 'dot-path keys into nested objects', keys: ['meta.origin'], d: datum, html: 'meta.origin: Kerala' },
       { name: 'a d.data fallback for pie / stack layouts', keys: ['name'], d: { startAngle: 0, data: { name: 'Slice' } }, html: 'name: Slice' },
       { name: 'an empty value for a key that exists nowhere', keys: ['missing'], d: { name: 'x' }, html: 'missing: ' },
+      { name: 'a zero value', keys: ['value'], d: { value: 0, data: { value: 9 } }, html: 'value: 0' },
+      { name: 'a false value', keys: ['value'], d: { value: false, data: { value: 9 } }, html: 'value: false' },
+      { name: 'an empty string value', keys: ['value'], d: { value: '', data: { value: 9 } }, html: 'value: ' },
+      { name: 'a null value', keys: ['value'], d: { value: null }, html: 'value: ' },
+      { name: 'an undefined value', keys: ['value'], d: { value: undefined }, html: 'value: ' },
+      { name: 'a d.data fallback for null and undefined values', keys: ['a', 'b', 'c', 'd'], d: { a: null, b: undefined, c: null, d: undefined, data: { a: 0, b: false, c: null } }, html: 'a: 0<br>b: false<br>c: <br>d: ' },
     ])('should render keys with $name', ({ keys, d, html }) => {
       const { result } = mount({ id: 'keys', tooltip: { keys } });
 
@@ -368,10 +373,7 @@ describe('useTooltip', () => {
       expect(tooltipEl('empty').innerHTML).toBe('');
     });
 
-    // BUG (out of scope for #8, spec §3.7 keeps HTML generation unchanged):
-    // the keys path uses `deepValue(d, key) || deepValue(d.data, key) || ''`,
-    // so falsy values (0, false, '') render blank. Should use `??`.
-    it.fails('should render a zero value for a configured key', () => {
+    it('should render a zero value for a configured key', () => {
       const { result } = mount({ id: 'zero', tooltip: { keys: ['value'] } });
 
       act(() => result.current.onMouseOver(at(0, 0), { value: 0 }));

@@ -69,6 +69,37 @@ type TooltipHandlers = Pick<
   'onMouseOver' | 'onMouseMove' | 'onMouseLeave'
 >;
 
+// Unit-circle bounds of the arc between two d3 angles (0 at 12 o'clock,
+// clockwise), including the centre so that pies and donuts both fit.
+const arcBounds = (start: number, end: number) => {
+  const finish =
+    start + Math.max(-2 * Math.PI, Math.min(2 * Math.PI, end - start));
+  const lo = Math.min(start, finish);
+  const hi = Math.max(start, finish);
+  let left = 0;
+  let right = 0;
+  let top = 0;
+  let bottom = 0;
+  const include = (angle: number) => {
+    // Snap floating-point noise at the axes to zero.
+    const sx = Math.sin(angle);
+    const sy = -Math.cos(angle);
+    const x = Math.abs(sx) < 1e-12 ? 0 : sx;
+    const y = Math.abs(sy) < 1e-12 ? 0 : sy;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  };
+  include(lo);
+  include(hi);
+  const quarter = Math.PI / 2;
+  for (let k = Math.ceil(lo / quarter); k * quarter <= hi; k++) {
+    include(k * quarter);
+  }
+  return { left, right, top, bottom };
+};
+
 // Module-level defaults, so a render without these props passes the same
 // objects each time and does not recreate refreshChart (a full redraw).
 const DEFAULT_CLASS_NAME_MAP: ClassNameMap = {};
@@ -219,9 +250,12 @@ const PieChart = <TData = any,>({
 
     const g = svg.append('g');
 
+    const sweepStart = (startAngle / 180) * Math.PI || 0;
+    const sweepEnd = ((toFiniteNumber(endAngle) ?? 360) / 180) * Math.PI;
+
     const pieFn = pie<DataItem>()
-      .startAngle((startAngle / 180) * Math.PI || 0)
-      .endAngle(((toFiniteNumber(endAngle) ?? 360) / 180) * Math.PI)
+      .startAngle(sweepStart)
+      .endAngle(sweepEnd)
       .padAngle(paddingAngle / 180)
       .value((d) => d[valueKey]);
 
@@ -229,16 +263,27 @@ const PieChart = <TData = any,>({
       pieFn.sort(null);
     }
 
+    const bounds = arcBounds(sweepStart, sweepEnd);
+    const boxWidth = bounds.right - bounds.left;
+    const boxHeight = bounds.bottom - bounds.top;
+    // A full circle keeps its previous layout, where padding only shifts it.
+    const fullCircle = Math.abs(sweepEnd - sweepStart) >= 2 * Math.PI;
     const chartArea = [
-      width - (margin.left ?? 0) - (margin.right ?? 0),
-      height - (margin.top ?? 0) - (margin.bottom ?? 0),
+      width -
+        (margin.left ?? 0) -
+        (margin.right ?? 0) -
+        (fullCircle ? 0 : (padding.left ?? 0) + (padding.right ?? 0)),
+      height -
+        (margin.top ?? 0) -
+        (margin.bottom ?? 0) -
+        (fullCircle ? 0 : (padding.top ?? 0) + (padding.bottom ?? 0)),
     ];
 
     const radius =
       min(
-        endAngle - startAngle <= 180
-          ? [chartArea[0] / 2, chartArea[1]]
-          : chartArea.map((a) => a / 2)
+        [boxWidth, boxHeight].flatMap((size, i) =>
+          size > 0 ? [chartArea[i] / size] : []
+        )
       ) || 0;
 
     const arcFn = arc<DataItem>()
@@ -267,11 +312,15 @@ const PieChart = <TData = any,>({
       .attr(
         'transform',
         `translate(${
-          (padding.left ?? 0) + (margin.left ?? 0) + chartArea[0] / 2
+          (padding.left ?? 0) +
+          (margin.left ?? 0) +
+          chartArea[0] / 2 -
+          (radius * (bounds.left + bounds.right)) / 2
         },${
-          endAngle - startAngle <= 180
-            ? height - (margin.bottom ?? 0) - (padding.bottom ?? 0)
-            : (margin.top ?? 0) + (padding.top || 0) + chartArea[1] / 2
+          (margin.top ?? 0) +
+          (padding.top || 0) +
+          chartArea[1] / 2 -
+          (radius * (bounds.top + bounds.bottom)) / 2
         })`
       );
 

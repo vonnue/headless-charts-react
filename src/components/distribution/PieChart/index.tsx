@@ -254,8 +254,10 @@ const PieChart = <TData = any,>({
 
     const g = svg.append('g');
 
-    const sweepStart = ((toFiniteNumber(startAngle) ?? 0) / 180) * Math.PI;
-    const sweepEnd = ((toFiniteNumber(endAngle) ?? 360) / 180) * Math.PI;
+    const startDegrees = toFiniteNumber(startAngle) ?? 0;
+    const endDegrees = toFiniteNumber(endAngle) ?? 360;
+    const sweepStart = (startDegrees / 180) * Math.PI;
+    const sweepEnd = (endDegrees / 180) * Math.PI;
 
     const pieFn = pie<DataItem>()
       .startAngle(sweepStart)
@@ -267,11 +269,14 @@ const PieChart = <TData = any,>({
       pieFn.sort(null);
     }
 
-    const bounds = arcBounds(sweepStart, sweepEnd);
+    // Classify in degrees so rounding cannot send a full turn through partial layout.
+    // A full circle keeps its previous layout, where padding only shifts it.
+    const fullCircle = Math.abs(endDegrees - startDegrees) >= 360;
+    const bounds = fullCircle
+      ? { left: -1, right: 1, top: -1, bottom: 1 }
+      : arcBounds(sweepStart, sweepEnd);
     const boxWidth = bounds.right - bounds.left;
     const boxHeight = bounds.bottom - bounds.top;
-    // A full circle keeps its previous layout, where padding only shifts it.
-    const fullCircle = Math.abs(sweepEnd - sweepStart) >= 2 * Math.PI;
     const chartArea = [
       width -
         (margin.left ?? 0) -

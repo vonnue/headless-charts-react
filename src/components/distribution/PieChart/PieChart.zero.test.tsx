@@ -193,6 +193,7 @@ describe('PieChart zero values (#181)', () => {
 
   it.each([
     { startAngle: 0, endAngle: 360 },
+    { startAngle: 3, endAngle: 363 },
     { startAngle: 90, endAngle: 450 },
   ])('keeps the full-circle layout from $startAngle to $endAngle', (angles) => {
     const { rerender } = render(<PieChart {...args} {...angles} />);

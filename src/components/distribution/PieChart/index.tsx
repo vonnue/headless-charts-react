@@ -8,6 +8,7 @@ import useChartSize from '@/hooks/useChartSize';
 import { ChartProps, TooltipConfig } from '@/types';
 import { deepValue } from '@/utils';
 import { chartClassName } from '@/utils';
+import { toFiniteNumber } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { tooltipRows } from '@/utils/tooltipRows';
 import { interpolate } from 'd3-interpolate';
@@ -67,6 +68,41 @@ type TooltipHandlers = Pick<
   UseTooltipResult,
   'onMouseOver' | 'onMouseMove' | 'onMouseLeave'
 >;
+
+// Unit-circle bounds of the arc between two d3 angles (0 at 12 o'clock,
+// clockwise), including the centre so that pies and donuts both fit.
+const arcBounds = (start: number, end: number) => {
+  const turn = 2 * Math.PI;
+  const span = Math.max(-turn, Math.min(turn, end - start));
+  const normalize = (angle: number) => ((angle % turn) + turn) % turn;
+  const from = normalize(start);
+  const to = from + span;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  let left = 0;
+  let right = 0;
+  let top = 0;
+  let bottom = 0;
+  const include = (angle: number) => {
+    // Snap floating-point noise at the axes to zero.
+    const sx = Math.sin(angle);
+    const sy = -Math.cos(angle);
+    const x = Math.abs(sx) < 1e-12 ? 0 : sx;
+    const y = Math.abs(sy) < 1e-12 ? 0 : sy;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  };
+  include(lo);
+  include(hi);
+  // A normalized arc is at most one turn: check each cardinal direction once.
+  for (let k = 0; k < 4; k++) {
+    const cardinal = k * (Math.PI / 2);
+    if (normalize(cardinal - lo) <= hi - lo) include(cardinal);
+  }
+  return { left, right, top, bottom };
+};
 
 // Module-level defaults, so a render without these props passes the same
 // objects each time and does not recreate refreshChart (a full redraw).
@@ -218,9 +254,14 @@ const PieChart = <TData = any,>({
 
     const g = svg.append('g');
 
+    const startDegrees = toFiniteNumber(startAngle) ?? 0;
+    const endDegrees = toFiniteNumber(endAngle) ?? 360;
+    const sweepStart = (startDegrees / 180) * Math.PI;
+    const sweepEnd = (endDegrees / 180) * Math.PI;
+
     const pieFn = pie<DataItem>()
-      .startAngle((startAngle / 180) * Math.PI || 0)
-      .endAngle((endAngle / 180) * Math.PI || 2 * Math.PI)
+      .startAngle(sweepStart)
+      .endAngle(sweepEnd)
       .padAngle(paddingAngle / 180)
       .value((d) => d[valueKey]);
 
@@ -228,26 +269,40 @@ const PieChart = <TData = any,>({
       pieFn.sort(null);
     }
 
+    // Classify in degrees so rounding cannot send a full turn through partial layout.
+    // A full circle keeps its previous layout, where padding only shifts it.
+    const fullCircle = Math.abs(endDegrees - startDegrees) >= 360;
+    const bounds = fullCircle
+      ? { left: -1, right: 1, top: -1, bottom: 1 }
+      : arcBounds(sweepStart, sweepEnd);
+    const boxWidth = bounds.right - bounds.left;
+    const boxHeight = bounds.bottom - bounds.top;
     const chartArea = [
-      width - (margin.left ?? 0) - (margin.right ?? 0),
-      height - (margin.top ?? 0) - (margin.bottom ?? 0),
+      width -
+        (margin.left ?? 0) -
+        (margin.right ?? 0) -
+        (fullCircle ? 0 : (padding.left ?? 0) + (padding.right ?? 0)),
+      height -
+        (margin.top ?? 0) -
+        (margin.bottom ?? 0) -
+        (fullCircle ? 0 : (padding.top ?? 0) + (padding.bottom ?? 0)),
     ];
 
     const radius =
       min(
-        endAngle - startAngle <= 180
-          ? [chartArea[0] / 2, chartArea[1]]
-          : chartArea.map((a) => a / 2)
+        [boxWidth, boxHeight].flatMap((size, i) =>
+          size > 0 ? [chartArea[i] / size] : []
+        )
       ) || 0;
 
     const arcFn = arc<DataItem>()
-      .innerRadius((d) => (d.data.innerRadius || innerRadius) * radius)
-      .outerRadius((d) => (d.data.outerRadius || outerRadius) * radius)
+      .innerRadius((d) => (toFiniteNumber(d.data.innerRadius) ?? innerRadius) * radius)
+      .outerRadius((d) => (toFiniteNumber(d.data.outerRadius) ?? outerRadius) * radius)
       .padAngle((paddingAngle / 360) * (2 * Math.PI))
       .cornerRadius(cornerRadius);
 
     const labelArc =
-      labels?.radius &&
+      labels?.radius != null &&
       arc<DataItem>()
         .innerRadius(radius * labels.radius)
         .outerRadius(radius * labels.radius);
@@ -266,11 +321,18 @@ const PieChart = <TData = any,>({
       .attr(
         'transform',
         `translate(${
-          (padding.left ?? 0) + (margin.left ?? 0) + chartArea[0] / 2
+          (padding.left ?? 0) +
+          (margin.left ?? 0) +
+          chartArea[0] / 2 -
+          (radius * (bounds.left + bounds.right)) / 2
         },${
-          endAngle - startAngle <= 180
+          // Arcs above their centre (e.g. an upward semicircle) sit on the bottom edge.
+          !fullCircle && bounds.bottom === 0
             ? height - (margin.bottom ?? 0) - (padding.bottom ?? 0)
-            : (margin.top ?? 0) + (padding.top || 0) + chartArea[1] / 2
+            : (margin.top ?? 0) +
+              (padding.top || 0) +
+              chartArea[1] / 2 -
+              (radius * (bounds.top + bounds.bottom)) / 2
         })`
       );
 
@@ -299,8 +361,8 @@ const PieChart = <TData = any,>({
 
         const i = interpolate(
           {
-            startAngle: previousArc?.startAngle || (startAngle / 180) * Math.PI,
-            endAngle: previousArc?.endAngle || (startAngle / 180) * Math.PI,
+            startAngle: previousArc?.startAngle ?? sweepStart,
+            endAngle: previousArc?.endAngle ?? sweepStart,
           },
           d
         );

@@ -463,15 +463,15 @@ const LineChart = <TData = any,>({
       {right.length > 0 && <LineMarks y={right} yAxis='right' showGuideLines={showGuideLines} />}
       {referenceLines.map((ref, i) => (
         <Fragment key={i}>
-          {ref.x ? <ReferenceLine x={ref.x} className={ref.className} /> : null}
-          {ref.yLeft ? (
+          {ref.x != null ? <ReferenceLine x={ref.x} className={ref.className} /> : null}
+          {ref.yLeft != null ? (
             <ReferenceLine
               y={ref.yLeft}
               label={ref.showText ? `y = ${ref.yLeft}` : undefined}
               className={ref.className}
             />
           ) : null}
-          {ref.yRight ? <ReferenceLine y={ref.yRight} yAxis='right' className={ref.className} /> : null}
+          {ref.yRight != null ? <ReferenceLine y={ref.yRight} yAxis='right' className={ref.className} /> : null}
         </Fragment>
       ))}
     </ChartFrameBase>

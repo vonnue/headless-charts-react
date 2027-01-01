@@ -8,6 +8,7 @@ import useChartSize from '@/hooks/useChartSize';
 import { ChartProps, TooltipConfig } from '@/types';
 import { deepValue } from '@/utils';
 import { chartClassName } from '@/utils';
+import { toFiniteNumber } from '@/utils/domain';
 import { resolveDrawing } from '@/utils/drawing';
 import { tooltipRows } from '@/utils/tooltipRows';
 import { interpolate } from 'd3-interpolate';
@@ -220,7 +221,7 @@ const PieChart = <TData = any,>({
 
     const pieFn = pie<DataItem>()
       .startAngle((startAngle / 180) * Math.PI || 0)
-      .endAngle((endAngle / 180) * Math.PI || 2 * Math.PI)
+      .endAngle(((toFiniteNumber(endAngle) ?? 360) / 180) * Math.PI)
       .padAngle(paddingAngle / 180)
       .value((d) => d[valueKey]);
 
@@ -241,13 +242,13 @@ const PieChart = <TData = any,>({
       ) || 0;
 
     const arcFn = arc<DataItem>()
-      .innerRadius((d) => (d.data.innerRadius || innerRadius) * radius)
-      .outerRadius((d) => (d.data.outerRadius || outerRadius) * radius)
+      .innerRadius((d) => (toFiniteNumber(d.data.innerRadius) ?? innerRadius) * radius)
+      .outerRadius((d) => (toFiniteNumber(d.data.outerRadius) ?? outerRadius) * radius)
       .padAngle((paddingAngle / 360) * (2 * Math.PI))
       .cornerRadius(cornerRadius);
 
     const labelArc =
-      labels?.radius &&
+      labels?.radius != null &&
       arc<DataItem>()
         .innerRadius(radius * labels.radius)
         .outerRadius(radius * labels.radius);
@@ -299,8 +300,8 @@ const PieChart = <TData = any,>({
 
         const i = interpolate(
           {
-            startAngle: previousArc?.startAngle || (startAngle / 180) * Math.PI,
-            endAngle: previousArc?.endAngle || (startAngle / 180) * Math.PI,
+            startAngle: previousArc?.startAngle ?? (startAngle / 180) * Math.PI,
+            endAngle: previousArc?.endAngle ?? (startAngle / 180) * Math.PI,
           },
           d
         );

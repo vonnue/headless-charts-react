@@ -254,6 +254,82 @@ describe('PieChart zero values (#181)', () => {
     expect(document.getElementById('pie-zero')?.innerHTML).not.toContain('NaN');
   });
 
+  it.each([
+    [Infinity, 90],
+    [-Infinity, 90],
+    [NaN, 90],
+    [1e18, 90],
+    [-1e18, 90],
+    [1e18, 1e18],
+    [-1e18, -1e18],
+    [Number.MAX_VALUE, -Number.MAX_VALUE],
+    [-Number.MAX_VALUE, Number.MAX_VALUE],
+    [-720, -630],
+    [630, -720],
+    [45, 45],
+  ])(
+    'renders a finite layout from startAngle %s to endAngle %s',
+    (startAngle, endAngle) => {
+      const started = performance.now();
+      render(<PieChart {...args} startAngle={startAngle} endAngle={endAngle} />);
+      expect(performance.now() - started).toBeLessThan(2000);
+
+      const transform = document
+        .querySelector('#pie-zero g[transform]')
+        ?.getAttribute('transform');
+      const match = /^translate\(([^,]+),([^)]+)\)$/.exec(transform ?? '');
+      expect(match).not.toBeNull();
+      expect(match!.slice(1).every((n) => n.trim() !== '' && Number.isFinite(Number(n)))).toBe(true);
+
+      for (const name of ['a', 'b']) {
+        const d = path(name)?.getAttribute('d');
+        expect(d).toBeTruthy();
+        expect(d).not.toMatch(/NaN|Infinity/);
+      }
+      const points = translatedPoints();
+      expect(points.length).toBeGreaterThan(0);
+      expect(points.flat().every(Number.isFinite)).toBe(true);
+
+      if (!Number.isFinite(startAngle)) {
+        // Invalid start angles fall back to 0, ending at 90.
+        expect(bound('a').startAngle).toBe(0);
+        expect(transform).toBe('translate(190,460)');
+      }
+      if (Number.isFinite(startAngle) && Math.abs(endAngle - startAngle) >= 360) {
+        expect(transform).toBe('translate(400,250)');
+      }
+      if (Math.abs(startAngle) < 1e18) {
+        for (const [x, y] of points) {
+          expect(x).toBeGreaterThanOrEqual(-1e-6);
+          expect(x).toBeLessThanOrEqual(800 + 1e-6);
+          expect(y).toBeGreaterThanOrEqual(-1e-6);
+          expect(y).toBeLessThanOrEqual(500 + 1e-6);
+        }
+      }
+    },
+    2000
+  );
+
+  it.each([
+    { startAngle: -720, endAngle: -630, x: 190, y: 460 },
+    { startAngle: -630, endAngle: -720, x: 190, y: 460 },
+    { startAngle: 720, endAngle: 900, x: 295, y: 250 },
+    { startAngle: 810, endAngle: 450, x: 400, y: 250 },
+    { startAngle: -810, endAngle: -630, x: 400, y: 460 },
+  ])(
+    'fits equivalent rotated arcs from $startAngle to $endAngle',
+    ({ startAngle, endAngle, x, y }) => {
+      render(<PieChart {...args} startAngle={startAngle} endAngle={endAngle} />);
+      const transform = document
+        .querySelector('#pie-zero g[transform]')
+        ?.getAttribute('transform');
+      const [tx, ty] = (transform?.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g) ?? []).map(Number);
+      expect(tx).toBeCloseTo(x);
+      expect(ty).toBeCloseTo(y);
+    },
+    2000
+  );
+
   it('honours per-slice innerRadius and outerRadius of 0', () => {
     render(
       <PieChart

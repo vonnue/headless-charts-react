@@ -72,10 +72,13 @@ type TooltipHandlers = Pick<
 // Unit-circle bounds of the arc between two d3 angles (0 at 12 o'clock,
 // clockwise), including the centre so that pies and donuts both fit.
 const arcBounds = (start: number, end: number) => {
-  const finish =
-    start + Math.max(-2 * Math.PI, Math.min(2 * Math.PI, end - start));
-  const lo = Math.min(start, finish);
-  const hi = Math.max(start, finish);
+  const turn = 2 * Math.PI;
+  const span = Math.max(-turn, Math.min(turn, end - start));
+  const normalize = (angle: number) => ((angle % turn) + turn) % turn;
+  const from = normalize(start);
+  const to = from + span;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
   let left = 0;
   let right = 0;
   let top = 0;
@@ -93,9 +96,10 @@ const arcBounds = (start: number, end: number) => {
   };
   include(lo);
   include(hi);
-  const quarter = Math.PI / 2;
-  for (let k = Math.ceil(lo / quarter); k * quarter <= hi; k++) {
-    include(k * quarter);
+  // A normalized arc is at most one turn: check each cardinal direction once.
+  for (let k = 0; k < 4; k++) {
+    const cardinal = k * (Math.PI / 2);
+    if (normalize(cardinal - lo) <= hi - lo) include(cardinal);
   }
   return { left, right, top, bottom };
 };
@@ -250,7 +254,7 @@ const PieChart = <TData = any,>({
 
     const g = svg.append('g');
 
-    const sweepStart = (startAngle / 180) * Math.PI || 0;
+    const sweepStart = ((toFiniteNumber(startAngle) ?? 0) / 180) * Math.PI;
     const sweepEnd = ((toFiniteNumber(endAngle) ?? 360) / 180) * Math.PI;
 
     const pieFn = pie<DataItem>()
@@ -319,7 +323,7 @@ const PieChart = <TData = any,>({
         },${
           // Arcs above their centre (e.g. an upward semicircle) sit on the bottom edge.
           !fullCircle && bounds.bottom === 0
-            ? height - (margin.bottom ?? 0) - (padding.bottom ?? 0) - radius * bounds.bottom
+            ? height - (margin.bottom ?? 0) - (padding.bottom ?? 0)
             : (margin.top ?? 0) +
               (padding.top || 0) +
               chartArea[1] / 2 -
@@ -352,8 +356,8 @@ const PieChart = <TData = any,>({
 
         const i = interpolate(
           {
-            startAngle: previousArc?.startAngle ?? (startAngle / 180) * Math.PI,
-            endAngle: previousArc?.endAngle ?? (startAngle / 180) * Math.PI,
+            startAngle: previousArc?.startAngle ?? sweepStart,
+            endAngle: previousArc?.endAngle ?? sweepStart,
           },
           d
         );

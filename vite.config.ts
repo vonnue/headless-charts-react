@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
 import react from '@vitejs/plugin-react';
 import tsconfigPaths from 'vite-tsconfig-paths';
+import { copyFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
@@ -41,6 +42,17 @@ export default defineConfig({
     dts({
       rollupTypes: true,
       copyDtsFiles: true,
+      // A top-level package.json `types` pins vite-plugin-dts to that path,
+      // ignoring --outDir. The legacy fallback instead uses `typesVersions`.
+      // Normalize the emitted ESM filename to our published declaration paths.
+      async afterBuild(emittedFiles) {
+        const entry = [...emittedFiles.keys()].find((file) => path.basename(file) === 'index.es.d.ts');
+        if (!entry) throw new Error('Expected vite-plugin-dts to emit index.es.d.ts');
+        const directory = path.dirname(entry);
+        const esm = path.join(directory, 'index.d.ts');
+        await rename(entry, esm);
+        await copyFile(esm, path.join(directory, 'index.d.cts'));
+      },
       // Ensure Next.js compatibility
       compilerOptions: {
         declarationMap: true,

@@ -274,10 +274,11 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
       warnOnceInDev(`ChartFrame#${id}:band-zoom`, `[headless-charts] ChartFrame#${id}: zooming needs a linear or time x; it is ignored on a band x.`);
     } else {
       const range = scales.x.scale.range();
+      const { min = 1, max = 4 } = zooming;
       bindChartZoom(
         node,
         [[margin.left, margin.top], [width, height]],
-        [zooming.min ?? 1, zooming.max ?? 4],
+        [Number.isFinite(min) ? min : 1, Number.isFinite(max) ? max : 4],
         (transform) => {
           scales.x.scale.range(range.map((v) => transform.applyX(v)));
           entries.forEach((e) => {

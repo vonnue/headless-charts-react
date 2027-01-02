@@ -61,14 +61,19 @@ describe.each([
     { name: 'explicit enable and both bounds', zooming: { ...enabled, min: 0.75, max: 2 }, min: 0.75, max: 2 },
     { name: 'only min', zooming: { min: 0.75 }, min: 0.75, max: 4 },
     { name: 'only max', zooming: { max: 2 }, min: 1, max: 2 },
+    { name: 'NaN min and valid max', zooming: { min: NaN, max: 2 }, min: 1, max: 2 },
+    { name: 'valid min and NaN max', zooming: { min: 0.75, max: NaN }, min: 0.75, max: 4 },
+    { name: 'infinite bounds', zooming: { min: -Infinity, max: Infinity }, min: 1, max: 4 },
   ])('clamps wheel zoom to $min–$max with $name', ({ zooming, min, max }) => {
     render(chart('chart', data, zooming));
     const node = svg('chart');
     expect(wheel(node, -2000)).toBe(true);
     expect.soft(zoomTransform(node).k).toBeCloseTo(max);
+    expect.soft(geometry(node, '.left-series')).toMatch(/^M[\d.-]+,[\d.-]+L/);
     finishWheel();
     expect(wheel(node, 2000)).toBe(true);
     expect(zoomTransform(node).k).toBeCloseTo(min);
+    expect(geometry(node, '.left-series')).toMatch(/^M[\d.-]+,[\d.-]+L/);
   });
 });
 

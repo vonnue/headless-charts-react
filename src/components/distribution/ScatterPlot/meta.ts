@@ -22,7 +22,7 @@ const meta: ChartMeta = {
         prop: 'size',
         role: 'size',
         required: false,
-        description: 'Numeric key plus `min`/`max` radius to encode a third measure as bubble size.',
+        description: 'Numeric key plus finite `min` and `max` symbol areas in square pixels (px²) to encode a third measure. Either bound can be `0`.',
       },
       {
         prop: 'shape',
@@ -75,8 +75,8 @@ const meta: ChartMeta = {
       name: 'Bubble chart',
       aliases: ['bubble plot', 'proportional symbol chart'],
       summary:
-        'A scatter plot whose point radius encodes a third measure, showing three quantities at once.',
-      how: 'Add `size={{ key: "population", min: 2, max: 20 }}`. Radius is scaled between `min` and `max` pixels.',
+        'A scatter plot whose point area encodes a third measure, showing three quantities at once.',
+      how: 'Add `size={{ key: "population", min: 2, max: 20 }}`. Values are scaled linearly to symbol areas between `min` and `max` in square pixels (px²), not radii. If either bound is missing or non-finite, points use a constant area (`size.default` or 12 px²).',
       useWhen: [
         'A third numeric dimension matters — classically GDP against life expectancy sized by population',
         'The relative weight of each point should temper how the x/y pattern is read',

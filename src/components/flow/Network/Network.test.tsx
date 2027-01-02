@@ -6,7 +6,7 @@
  *                 it is removed on unmount and mounting does not throw.
  * Redraw lifecycle (#10) is covered in Network.effects.test.tsx.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 
 import Network from '.';
@@ -64,6 +64,67 @@ describe('Network edge keys (#20)', () => {
       render(<Network id='ek3' nodes={idNodes} edges={[{ source: '1', target: '2' }]} nodeDef={{ idKey: 'id' }} edgeDef={{}} style={S} />)
     ).not.toThrow();
     expect(lines()).toBe(1);
+  });
+});
+
+describe('Network dangling edges (#183)', () => {
+  it('still draws an isolated node when every edge is dropped', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { container } = render(
+        <Network
+          id='net-isolated'
+          nodes={[{ id: 'a' }]}
+          edges={[{ source: 'a', target: 'z' }, { source: 'a' }]}
+          nodeDef={{ idKey: 'id' }}
+          edgeDef={{}}
+          style={S}
+        />
+      );
+
+      expect(container.querySelectorAll('path.fill-black')).toHaveLength(1);
+      expect(container.querySelectorAll('path.fill-none')).toHaveLength(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('node id "z"'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('for "target"'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(['development', 'production'])('draws only valid edges in %s', (env) => {
+    vi.stubEnv('NODE_ENV', env);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { container } = render(
+        <Network
+          id={`net-dangling-${env}`}
+          nodes={[{ id: 0 }, { id: 1 }, { id: 2 }]}
+          edges={[
+            { from: 0, to: 1, weight: 2, className: 'valid-first' },
+            { from: 0, to: 3, weight: 100, className: 'missing-target' },
+            { from: 4, to: 1, weight: 100, className: 'missing-source' },
+            { from: 1, to: 2, weight: 4, className: 'valid-last' },
+          ]}
+          nodeDef={{ idKey: 'id' }}
+          edgeDef={{ sourceKey: 'from', targetKey: 'to', size: { key: 'weight', min: 1, max: 5 } }}
+          style={S}
+        />
+      );
+
+      expect(container.querySelectorAll('path.fill-black')).toHaveLength(3);
+      expect(container.querySelectorAll('path.fill-none')).toHaveLength(2);
+      expect(container.querySelector('path.valid-first')).toHaveAttribute('stroke-width', '1');
+      expect(container.querySelector('path.valid-last')).toHaveAttribute('stroke-width', '5');
+      if (env === 'development') {
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('node id "3"'));
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('node id "4"'));
+      } else {
+        expect(warn).not.toHaveBeenCalled();
+      }
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

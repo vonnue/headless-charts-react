@@ -19,6 +19,32 @@ const centre = (r: Element, axis: 'x' | 'y') =>
   Number(r.getAttribute(axis)) + Number(r.getAttribute(axis === 'x' ? 'width' : 'height')) / 2;
 const tip = (id: string) => document.getElementById('tooltip-' + id)?.textContent ?? '';
 
+describe('ChartFrame tooltip repaint (#179)', () => {
+  it.each([
+    { transition: 'disabling the tooltip', nextData: data, nextTooltip: false as const },
+    { transition: 'clearing the data', nextData: [], nextTooltip: undefined },
+  ])('hides a visible tooltip when $transition', ({ nextData, nextTooltip }) => {
+    const id = 'tip-repaint';
+    const frame = (rows: typeof data, tooltip?: false) => (
+      <ChartFrame id={id} style={style} data={rows} x={{ type: 'linear', key: 't' }} tooltip={tooltip}>
+        <LineChart.Marks y={[{ key: 'a' }]} />
+      </ChartFrame>
+    );
+    const { rerender } = render(frame(data));
+    fireEvent.mouseMove(svgOf(id), { clientX: 40, clientY: 200 });
+    expect(document.getElementById(`tooltip-${id}`)).toHaveClass('opacity-100');
+
+    rerender(frame(nextData, nextTooltip));
+    expect(document.getElementById(`tooltip-${id}`)).toHaveClass('opacity-0');
+    fireEvent.mouseMove(svgOf(id), { clientX: 40, clientY: 200 });
+    expect(document.getElementById(`tooltip-${id}`)).toHaveClass('opacity-0');
+
+    rerender(frame(data));
+    fireEvent.mouseMove(svgOf(id), { clientX: 40, clientY: 200 });
+    expect(document.getElementById(`tooltip-${id}`)).toHaveClass('opacity-100');
+  });
+});
+
 describe('ChartFrame tooltip category axis (#170)', () => {
   it('shows each horizontal bar in the default tooltip', () => {
     render(

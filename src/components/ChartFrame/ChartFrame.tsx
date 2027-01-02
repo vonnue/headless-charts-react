@@ -80,7 +80,7 @@ interface FrameState {
   svg: SVGSVGElement | null;
   clip: SVGRectElement | null;
   tip: UseTooltipResult;
-  html: { current?: (d: any) => string };
+  hover: { html?: (d: any) => string; active?: boolean };
   /** The latest props, for handlers that run after a re-render without a repaint */
   latest: () => ChartFrameProps;
 }
@@ -89,12 +89,18 @@ const keyOf = (v: unknown) => (v instanceof Date ? v.getTime() : v);
 
 /** Empties every layer's `<g>`, builds the scales and paints each child in JSX order. */
 const paintFrame = (registry: FrameRegistry, state: FrameState) => {
-  const { props, size, svg: node, clip, tip, html, latest } = state;
+  const { props, size, svg: node, clip, tip, hover, latest } = state;
   if (!node || !size) return;
   const { id, internal } = props;
   const mode = internal?.pointer ?? 'shared';
   const svg = select(node);
   interruptTransitions(node);
+  const hideTooltip = () => {
+    hover.active = false;
+    tip.onMouseLeave();
+  };
+  // A repaint discards the old hover target and may not attach new pointer handlers.
+  if (hover.active) hideTooltip();
   svg.on('.zoom', null).on('mouseover mousemove mouseleave', null);
   const entries = registry.ordered();
   entries.forEach((e) => select(e.node).selectAll('*').remove());
@@ -154,11 +160,12 @@ const paintFrame = (registry: FrameRegistry, state: FrameState) => {
 
   const tooltip = {
     show: (event: unknown, datum: unknown, fn?: (d: any) => string) => {
-      html.current = fn;
+      hover.html = fn;
       tip.onMouseOver(event, datum);
+      hover.active = true;
     },
     move: (event: unknown) => tip.onMouseMove(event),
-    hide: () => tip.onMouseLeave(),
+    hide: hideTooltip,
   };
   const drawing = resolveDrawing(props.drawing);
   const ctxOf = (e: FrameEntry): DrawContext => {
@@ -300,8 +307,8 @@ export const ChartFrameBase = <T,>(props: ChartFrameProps<T> & { internal?: Fram
   const clipRef = useRef<SVGRectElement>(null);
   const size = useChartSize(svgRef);
   const [registry] = useState(() => new FrameRegistry());
-  const [html] = useState<FrameState['html']>(() => ({}));
-  const [defaultHtml] = useState(() => (d: any) => (html.current ? html.current(d) : tooltipRows(Object.entries(d ?? {}))));
+  const [hover] = useState<FrameState['hover']>(() => ({}));
+  const [defaultHtml] = useState(() => (d: any) => (hover.html ? hover.html(d) : tooltipRows(Object.entries(d ?? {}))));
   const mode = internal?.pointer ?? 'shared';
   const config = props.tooltip || undefined;
   const tip = useTooltip({
@@ -322,7 +329,7 @@ export const ChartFrameBase = <T,>(props: ChartFrameProps<T> & { internal?: Fram
       svg: svgRef.current,
       clip: clipRef.current,
       tip,
-      html,
+      hover,
       latest: () => (state.current as FrameState).props,
     };
     const paintIfNeeded = () => {
@@ -335,7 +342,7 @@ export const ChartFrameBase = <T,>(props: ChartFrameProps<T> & { internal?: Fram
         className: undefined,
         style: undefined,
         children: undefined,
-        tooltip: tooltip === false ? false : !!tooltip,
+        tooltip: mode === 'shared' ? tooltip !== false : !!tooltip,
         size: current.size,
       });
       if (!registry.takeDirty() && sig === painted.current) return;

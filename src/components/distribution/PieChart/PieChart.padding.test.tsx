@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
+import { arc } from 'd3';
 import { select } from 'd3-selection';
 
 import PieChart from '.';
@@ -108,5 +109,49 @@ describe('PieChart paddingAngle (#180)', () => {
         document.querySelector('#pie-padding g[transform]')?.getAttribute('transform')
       ).toBe('translate(400,250)');
     }
+  }, 2000);
+
+  it.each([
+    { paddingAngle: 45, startAngle: 0, endAngle: 360, innerRadius: 0 },
+    { paddingAngle: 360, startAngle: 0, endAngle: 360, innerRadius: 0 },
+    { paddingAngle: 350, startAngle: 0, endAngle: 360, innerRadius: 0.5 },
+    { paddingAngle: 360, startAngle: 90, endAngle: -90, innerRadius: 0 },
+  ])('draws large padding $paddingAngle consistently across many slices ($startAngle to $endAngle, inner $innerRadius)', ({ paddingAngle, startAngle, endAngle, innerRadius }) => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      name: 's' + i,
+      value: i === 0 ? 50 : i + 1,
+    }));
+    const slices = draw({ data: many, paddingAngle, startAngle, endAngle, innerRadius });
+    expect(slices).toHaveLength(many.length);
+
+    const radius = Math.abs(endAngle - startAngle) >= 360 ? 210 : 360;
+    const expectedArc = arc<Slice & { data: object }>()
+      .innerRadius(innerRadius * radius)
+      .outerRadius(radius);
+    const share = Math.abs(endAngle - startAngle) / many.length;
+    const direction = endAngle < startAngle ? -1 : 1;
+
+    slices.forEach(({ slice, d }, i) => {
+      expect(degrees(slice.padAngle)).toBeCloseTo(share);
+      expect(degrees(slice.startAngle)).toBeCloseTo(startAngle + direction * i * share);
+      expect(degrees(slice.endAngle)).toBeCloseTo(startAngle + direction * (i + 1) * share);
+      expect(d).not.toMatch(/NaN|Infinity/);
+      expect(d).toBe(expectedArc({ ...slice, data: many[i] }));
+
+      // Padding consumes the sweep, so each slice collapses evenly to its midpoint.
+      const midpoint = ((startAngle + direction * (i + 0.5) * share) * Math.PI) / 180;
+      const [x, y] = (d.match(/^M([^LAZ]+)/)?.[1] ?? '').split(',').map(Number);
+      expect(x).toBeCloseTo(radius * Math.sin(midpoint), 2);
+      expect(y).toBeCloseTo(-radius * Math.cos(midpoint), 2);
+      expect(d).not.toContain('A');
+    });
+  }, 2000);
+
+  it.each([-5, -360])('treats negative paddingAngle %s as zero', (paddingAngle) => {
+    const zero = draw({ paddingAngle: 0 });
+    cleanup();
+    const negative = draw({ paddingAngle });
+    expect(negative).toEqual(zero);
+    for (const { slice } of negative) expect(slice.padAngle).toBe(0);
   }, 2000);
 });

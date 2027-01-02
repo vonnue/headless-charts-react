@@ -259,8 +259,8 @@ const PieChart = <TData = any,>({
     const sweepStart = (startDegrees / 180) * Math.PI;
     const sweepEnd = (endDegrees / 180) * Math.PI;
 
-    // paddingAngle is in degrees; use the same radians for the pie and its arcs.
-    const padAngle = ((toFiniteNumber(paddingAngle) ?? 2) / 180) * Math.PI;
+    // paddingAngle is in degrees. The arcs use the clamped value that pie() stores.
+    const padAngle = (Math.max(0, toFiniteNumber(paddingAngle) ?? 2) / 180) * Math.PI;
     const pieFn = pie<DataItem>()
       .startAngle(sweepStart)
       .endAngle(sweepEnd)
@@ -300,7 +300,6 @@ const PieChart = <TData = any,>({
     const arcFn = arc<DataItem>()
       .innerRadius((d) => (toFiniteNumber(d.data.innerRadius) ?? innerRadius) * radius)
       .outerRadius((d) => (toFiniteNumber(d.data.outerRadius) ?? outerRadius) * radius)
-      .padAngle(padAngle)
       .cornerRadius(cornerRadius);
 
     const labelArc =

@@ -26,7 +26,7 @@ import useTooltip from '@/hooks/useTooltip';
 import { area, line, type SeriesPoint } from 'd3-shape';
 import { chartClassName } from '@/utils';
 import { twMerge } from 'tailwind-merge';
-import { zoom } from 'd3-zoom';
+import { bindChartZoom, resetChartZoom } from '@/utils/chartZoom';
 import * as d3 from 'd3';
 import { drawAxis } from '@/hooks/useAxis';
 import useChartSize from '@/hooks/useChartSize';
@@ -413,9 +413,10 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
   const height = size?.height ?? 0;
 
   const refreshChart = useCallback(() => {
-    const svg = select(`#${id}`);
-    // Clear svg; zoom listeners live on the svg and survive the remove().
-    svg.on('.zoom', null);
+    const node = svgRef.current;
+    if (!node) return;
+    const svg = select(node);
+    resetChartZoom(node);
     svg.selectAll('*').interrupt().remove();
 
 
@@ -1056,34 +1057,18 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
       redraw();
     }
 
-    const extent = [
-      [margin?.left ?? 0, margin?.top ?? 0],
-      [width, height],
-    ];
-
     if (zooming?.enabled) {
-      const zoomFunc = zoom()
-        .scaleExtent([zooming?.min || 1, zooming?.max || 1.2])
-        // @ts-ignore
-        .extent(extent)
-        // @ts-ignore
-        .translateExtent(extent)
-        .on('zoom', zoomed);
-
-      function zoomed(event: MouseEvent) {
-        xFn.range(
-          [
-            (margin?.left ?? 0) + (padding?.left ?? 0),
-            width - (margin?.right ?? 0) - (padding?.right ?? 0),
-          ].map(
-            // @ts-ignore
-            (d: any) => event.transform.applyX(d)
-          )
-        );
-        xAxisG.call(xAxis);
-        redraw();
-      }
-      svg.call(zoomFunc);
+      const range = xFn.range();
+      bindChartZoom(
+        node,
+        [[margin?.left ?? 0, margin?.top ?? 0], [width, height]],
+        [zooming.min || 1, zooming.max || 1.2],
+        (transform) => {
+          xFn.range(range.map((d) => transform.applyX(d)));
+          xAxisG.call(xAxis);
+          redraw();
+        },
+      );
     }
   }, [width, height, id, data, x, y, stacking, bands, surplusDeficit, drawing, padding, margin, zooming, parseDate, stackingPassed]);
 
@@ -1092,6 +1077,11 @@ const AreaChart = <TData = any,>(props: AreaChartProps<TData>) => {
     // A style/className size change reaches refreshChart through useChartSize.
     refreshChart();
   }, [refreshChart, id, measured]);
+
+  useEffect(() => {
+    const node = svgRef.current;
+    return () => resetChartZoom(node);
+  }, []);
 
   return (
     <svg
